@@ -99,8 +99,9 @@ repo-brief init --local --trust
 | `.repo-brief/parse-cache.json` | local parse cache, rebuilt on demand | no |
 
 Nothing else is written outside the repository unless you ask:
-`~/.config/repo-brief/trust.json` after `repo-brief trust`, and the optional log
-after `repo-brief log --enable`. [SPEC.md](SPEC.md#layout) has the full layout.
+`~/.config/repo-brief/trust.json` after `repo-brief trust`,
+`~/.config/repo-brief/check.json` after `repo-brief overview --checker` or
+`--auto-confirm`, and the optional log after `repo-brief log --enable`. [SPEC.md](SPEC.md#layout) has the full layout.
 
 ## Commands
 
@@ -108,13 +109,15 @@ after `repo-brief log --enable`. [SPEC.md](SPEC.md#layout) has the full layout.
 |---|---|
 | `init [--local] [--trust] [--index]` | set a repo up in one command |
 | `update [--index]` | refresh the map, profile, overview, tools and the index if it is on |
-| `overview --prompt` | print the instructions for your agent to write the overview's written half: purpose, domain words, main flows (`update` keeps it) |
+| `overview --prompt` | print the instructions for your agent to write the overview's written half: purpose, domain words, main flows, and the lines each statement rests on (`update` keeps it and follows those lines) |
+| `overview --confirm [REF...]` | you rechecked the statements whose source lines changed: record the lines again |
+| `overview --check [--all]` | have a command you set recheck them (`--checker "claude -p"`), and confirm the ones it calls supported; `--auto-confirm on` lets `update` do it |
 | `describe [--set TEXT]` | read or set the one line `serve` leads its instructions and every tool with, so a client with several repos can tell them apart |
 | `index [--check]` | write, or verify, the map structure |
 | `context "<q>" [--brief] [--json]` | rank what matters and return a read plan |
 | `search "<words>" [--json]` | rank the files by the words they contain (BM25): code, tests, config, views and notes, each with its best lines |
 | `graph [area]` | dependency view; `--task <q>` for a query's subgraph, `--dependents <class>` for what uses a class |
-| `preflight` | stale map, stale profile, missing front doors, broken `res://` refs |
+| `preflight` | stale map, stale profile, missing front doors, broken `res://` refs, overview statements whose source lines changed |
 | `doctor` | what detection and the adapter see |
 | `archive [--apply PATH...]` | review, or move, finished docs |
 | `tools [--set ID GROUP]` | list the repo's scripts and their groups |

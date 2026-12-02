@@ -49,6 +49,7 @@ A local-only repository (`init --local`) keeps all of this out of git:
 | Path | What it holds |
 |---|---|
 | `~/.config/repo-brief/trust.json` | the repositories whose scripts repo-brief may run |
+| `~/.config/repo-brief/check.json` | the command `overview --check` asks, and whether `update` asks it by itself |
 | `~/.local/share/repo-brief/<repo>-<hash>.sqlite` | the optional interaction log, one per repository |
 
 `REPO_BRIEF_CONFIG_DIR` and `REPO_BRIEF_DATA_DIR` move them; so do
@@ -250,9 +251,42 @@ the start of every session.
 - repo-brief never calls a model: the user's agent writes the half.
   `overview --prompt` prints the instructions for it: replace what is between
   the two markers, in under 2,400 characters of Markdown.
-- `update` keeps the half verbatim. It replaces a placeholder, an earlier
-  version's included, with the current one, and the server leaves a
-  placeholder out of its instructions.
+- `update` keeps the half. It replaces a placeholder, an earlier version's
+  included, with the current one, and the server leaves a placeholder out of
+  its instructions.
+- A statement can name the lines it rests on in a comment,
+  `<!-- source: path#L10-L24 -->`, or a whole file with no range. `update`
+  records a hash of those lines in the comment. Whitespace inside a line does
+  not count.
+- When the same lines sit elsewhere in the file, `update` rewrites the range to
+  follow them; where two runs match, the one nearest the old place.
+- When the lines changed, or the file or the range is gone, the comment is left
+  as it is and `update` and `preflight` warn, naming the statement. Neither
+  fails for it: the lines changed, which does not make the statement false.
+- `overview --confirm` records the changed lines again, for whoever rechecked
+  the statements: all of them, or those resting on the files or
+  `path#L10-L24` ranges it is given. A comment rewritten without its hash is
+  recorded again too. A source that does not resolve cannot be confirmed.
+- `overview --check` gives the recheck to a command, when one is set with
+  `overview --checker "<command>"`. The command gets one statement and its
+  file's numbered lines on stdin, the whole file up to 400 lines and the range
+  with 80 lines either side beyond that, and answers in one line:
+  `SUPPORTED L<first>-L<last>`, `CONTRADICTED` or `UNCLEAR`, the last two with
+  a reason. A supported statement is recorded again at the lines named. Any
+  other answer, and a command that fails or times out after 180 seconds,
+  leaves the comment as it is and is printed with its reason, and `--check`
+  exits 1.
+- `--check --all` asks about every statement that resolves, not only the ones
+  whose lines changed. That is the one check of whether a statement was true
+  when it was written.
+- `overview --auto-confirm on` has `update` run `--check` by itself when lines
+  changed; `off` is the default. It does nothing without a command.
+  `preflight` never runs the command.
+- The command and the auto-confirm choice are kept on the machine, never in the
+  repository, and `REPO_BRIEF_CHECK_COMMAND` and `REPO_BRIEF_CHECK_AUTO`
+  override them for one process. The command is run without a shell.
+- The comments are in `repo://overview` and never in the server's instructions,
+  and they do not count toward the 2,400 characters.
 
 ## Optional stores
 

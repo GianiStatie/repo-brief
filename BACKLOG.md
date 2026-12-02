@@ -59,6 +59,16 @@ the bar; [DESIGN.md](DESIGN.md#the-graph) records the result.
 - [ ] **A language setting**, English by default, only if a stemmer for another
   language is ever wanted: the plural rule is the only English part.
 
+## History
+
+- [ ] **A history lookup by path, only for a client without a shell.** Given a
+  file or a name, return the commits that touched it with their subjects, and
+  the file as it was at one of them. An agent with a shell already runs
+  `git log -- <path>`, `git log -S` and `git show` for this, so the tool would
+  save it calls and tell it nothing new; [DESIGN.md](DESIGN.md#history) records
+  what was tried. Build it when a client that cannot run git asks for history.
+  Check: a sessions run of that client, with and without the tool.
+
 ## Server
 
 - [ ] **Reload after `update`.** A running server keeps the file list it started

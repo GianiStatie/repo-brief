@@ -18,7 +18,8 @@ from repobrief import catalog as catalog_mod
 from repobrief import facts as facts_mod
 from repobrief import graph as graph_mod
 from repobrief import index as index_mod
-from repobrief import kernel, log as log_mod, overview as overview_mod, render, trust
+from repobrief import checker, kernel, log as log_mod, overview as overview_mod, render, trust
+from repobrief import sources as sources_mod
 from repobrief.adapters.generic import GenericAdapter
 from repobrief.cache import ignore_local_files
 from repobrief.serve import settings as serve_settings
@@ -546,6 +547,8 @@ def cmd_preflight(args) -> int:
     else:
         print("ok: all res:// references resolve")
 
+    warnings.extend(overview_mod.stale(root))
+
     edges, _areas = graph_mod.build(root, adapter, units, detected.source_root, detected.autoloads)
     stale_docs = len(archive_mod.candidates(root, adapter, units, edges, adapter.canonical(root)))
     if stale_docs:
@@ -971,6 +974,8 @@ def cmd_update(args) -> int:
     print(_index_line(stats))
     print("map: %s" % ("changed" if markdown != previous else "unchanged"))
     print("overview: %s" % ("changed" if overview_changed else "unchanged"))
+    for message in _overview_warnings(root):
+        print("warn: %s" % message, file=sys.stderr)
     print("tools: %d scripts, %d new" % (len(data["detected"]), len(added)))
     _print_new_scripts(added)
     if facts_line:
@@ -1001,8 +1006,56 @@ def cmd_trust(args) -> int:
     return 0
 
 
+def _confirmed_line(results: list) -> str:
+    count = sum(1 for item in results if item["status"] == sources_mod.CONFIRMED)
+    return "overview: %d statement(s) confirmed" % count
+
+
+def _overview_warnings(root: Path) -> list:
+    """What `update` says about the written half's sources.
+
+    With a check command set and told to run by itself, the statements whose
+    lines changed are rechecked here, and only the ones it did not accept are
+    left to warn about.
+    """
+    if not (checker.auto() and checker.command()):
+        return overview_mod.stale(root)
+    results = overview_mod.check(root)
+    if any(item["status"] == sources_mod.CONFIRMED for item in results):
+        print(_confirmed_line(results))
+    return sources_mod.problems(results)
+
+
+def _cmd_overview_sources(args, root: Path) -> int:
+    """The flags that recheck source comments or set how they are rechecked."""
+    if args.checker is not None:
+        target = checker.set_command(args.checker)
+        print("check command %s in %s" % ("set" if args.checker.strip() else "removed", target))
+    if args.auto_confirm:
+        target = checker.set_auto(args.auto_confirm == "on")
+        print("auto-confirm %s in %s" % (args.auto_confirm, target))
+        if args.auto_confirm == "on" and not checker.command():
+            print("it does nothing until a check command is set: `repo-brief overview --checker \"...\"`")
+    if args.confirm is None and not args.check:
+        return 0
+    if args.check:
+        if not checker.command():
+            print("no check command; set one with `repo-brief overview --checker \"...\"`", file=sys.stderr)
+            return 1
+        results = overview_mod.check(root, every=args.all)
+    else:
+        results = overview_mod.confirm(root, args.confirm)
+    print(_confirmed_line(results))
+    messages = sources_mod.problems(results)
+    for message in messages:
+        print("warn: %s" % message)
+    return 1 if args.check and any(item.get("reason") for item in results) else 0
+
+
 def cmd_overview(args) -> int:
     root = Path(args.root).resolve()
+    if args.confirm is not None or args.check or args.checker is not None or args.auto_confirm:
+        return _cmd_overview_sources(args, root)
     adapter = load_adapter(root, args.adapter)
     detected = adapter.detected(root) if isinstance(adapter, GenericAdapter) else detect(root)
     units, state, _stats = _use_index(root, adapter)
@@ -1433,6 +1486,26 @@ def main(argv=None) -> int:
     overview.add_argument(
         "--prompt", action="store_true",
         help="print the instructions for your agent to write the written section (update keeps it)",
+    )
+    overview.add_argument(
+        "--confirm", nargs="*", metavar="REF",
+        help="you rechecked the statements whose source lines changed: record the lines "
+        "again (all of them, or those resting on these files or path#L1-L2 ranges)",
+    )
+    overview.add_argument(
+        "--check", action="store_true",
+        help="ask the check command about the statements whose source lines changed, and "
+        "confirm the ones it calls supported",
+    )
+    overview.add_argument("--all", action="store_true", help="with --check: ask about every statement")
+    overview.add_argument(
+        "--checker", metavar="COMMAND",
+        help="set the command --check asks, for this machine; it gets a statement and its "
+        "file's lines on stdin (an empty string removes it)",
+    )
+    overview.add_argument(
+        "--auto-confirm", choices=("on", "off"),
+        help="whether `update` runs --check by itself when lines changed, for this machine",
     )
     overview.set_defaults(func=cmd_overview)
 

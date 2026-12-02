@@ -245,6 +245,27 @@ nor the share of edited files found, and each repository lost plan hits. So a
 file earns its place by what it says or what it is called, and the graph stays
 a view.
 
+## History
+
+repo-brief has no tool for what was changed before, how and why. One was tried:
+the commits ranked by the words of their messages, with the BM25 `search` uses,
+so a question in plain words would bring back the changes that dealt with the
+same thing. Replayed over the logs of two repositories, it rarely named the
+commits the sessions went on to open.
+
+The logs showed why. Agents did look into history, in a good share of the
+sessions, but almost never by searching messages. They asked for the history of
+a file, for the commits that touched a string or a function, and for a commit
+or a file as it was at a sha. Git answers each of those in one command, and an
+agent with a shell ran them unprompted. A ranking by message words also depends
+on what the messages say, and a log of two- and three-word subjects has nothing
+to rank.
+
+So history stays with git, and the reason for a change stays with the
+`document` skill: a reason can be retrieved later only if it was written down
+when the change landed. A lookup by path is in [BACKLOG.md](BACKLOG.md), for a
+client that has no shell.
+
 ## Archive
 
 Finished material is still real; it just should not be an answer. Units under
@@ -307,6 +328,27 @@ resolves `res://` references, compares the installed skill to the shipped copy,
 and counts unfinished adapter `TODO`s. It warns about archivable docs; it does
 not move them.
 
+The overview's written half is the one text that is not derived, so the
+fingerprint cannot cover it. Instead a statement can name the lines it rests
+on, and `update` records a hash of them beside the range. The check after that
+is plain reading: the lines hash the same, or the same lines sit elsewhere in
+the file and the range follows them, or they changed and `preflight` names the
+statement. Following the lines matters as much as hashing them: a range goes
+out of place with every edit above it, and a check that fired each time would
+be ignored. It is a warning, never a failure, because a hash can say the lines
+changed and cannot say the statement stopped being true; it also cannot say
+the statement was true when it was written.
+
+Whether a statement holds takes reading, and repo-brief has no model to read
+with. So the recheck is a seam with two fillings. `overview --confirm` takes
+the word of whoever rechecked. `overview --check` hands each statement and its
+lines to a command the user names, in practice their agent's CLI, and records
+again only what it calls supported. repo-brief ships no model, no provider and
+no key for this: it runs one command and reads one line back. The command is
+kept on the machine, like trust, because a repository that could name it would
+have `update` run whatever it chose. Running it from `update` is off until
+asked for, so a refresh costs nothing unless the user decided it may.
+
 `doctor` prints what detection and the adapter see -- parsers, manifests,
 decisions, open work, tests, autoloads, archive, unit and edge counts -- for
 when a result looks wrong.
@@ -322,7 +364,9 @@ when a result looks wrong.
   repo-brief's tools; a second agent in between would redo that reading at a
   second model's cost. Up to 0.3.0 repo-brief ran one (`ask`), and 0.4.0
   removed it. The overview's written half is the one part a model writes, and
-  the user's agent writes it from `overview --prompt`.
+  the user's agent writes it from `overview --prompt`. The one exception is
+  asked for by name: `overview --check` runs a command the user set, to recheck
+  a written statement against its lines.
 - The core has no third-party dependencies and supports Python 3.9+. The MCP
   server (`repo-brief[mcp]`) is an optional extra; without it the map, brief,
   search, overview and checks still work.
@@ -345,6 +389,8 @@ when a result looks wrong.
 | Parse cache | `repobrief/cache.py` |
 | Word index, incremental refresh | `repobrief/index.py` |
 | Project overview | `repobrief/overview.py` |
+| Source comments in the overview's written half | `repobrief/sources.py` |
+| The command that rechecks a statement, and its settings | `repobrief/checker.py` |
 | Tool catalog, groups, who may run what | `repobrief/catalog.py` |
 | Trust list | `repobrief/trust.py` |
 | Facts: the cache, the search, the two tools' text | `repobrief/facts.py` |
