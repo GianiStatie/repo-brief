@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-from .. import catalog, facts as facts_mod, graph as graph_mod, kernel, overview, render
+from .. import catalog, changes, facts as facts_mod, graph as graph_mod, kernel, overview, render
 from .. import index as index_mod
 
 CLIP = 12_000
@@ -36,6 +36,12 @@ DEPENDENTS_DESCRIPTION = (
     "Find usages of a class: the files that import, extend or name it, by directory. For "
     "\"what uses X\" and \"what would a change to X reach\", call it with the class name "
     "before grepping. Pass a class name, a qualified class name or a path."
+)
+CHANGED_DESCRIPTION = (
+    "What the current change reaches: the files that differ from a commit (HEAD by default, "
+    "so the uncommitted work), the files that use each one, and the tests that name them. "
+    "Call it before finishing a change, to see what else to check and which tests to run. "
+    "Pass `base`, a branch or commit, to compare with that instead."
 )
 OVERVIEW_DESCRIPTION = (
     "The project overview: stack, layout, areas and their dependencies, entry points, "
@@ -74,7 +80,8 @@ TOOL_COMMANDS = {
     "repo_context": "context",
     "repo_search": "search",
     "repo_graph": "graph",
-    "repo_dependents": "dependents",
+    "repo_dependents": "graph --dependents",
+    "repo_changed": "graph --changed",
 }
 
 
@@ -173,6 +180,28 @@ def dependents_text(root: Path, adapter, name: str) -> str:
     return clip(graph_mod.render_dependents(graph_mod.dependents(units, edges, name)))
 
 
+def changed_text(root: Path, adapter, base: str = "") -> str:
+    base = base.strip() or changes.DEFAULT_BASE
+    paths, problem = changes.changed_files(root, base)
+    if problem:
+        return problem[:1].upper() + problem[1:] + "."
+    units, state = _units(root, adapter)
+    try:
+        # The index supplies units without their text, and the tests' text is
+        # what says which files they name.
+        if state is not None:
+            for unit in units:
+                if unit.kind == "test" and not unit.text:
+                    unit.text = state.text(unit.path)
+        edges, _areas = _edges(root, adapter, units)
+    finally:
+        if state is not None:
+            state.close()
+    live = [unit for unit in units if unit.kind != "archive"]
+    found = graph_mod.reach(live, edges, paths, kernel.tests_for(live))
+    return clip(graph_mod.render_reach(found, base))
+
+
 def overview_text(root: Path) -> str:
     try:
         return (Path(root) / overview.OVERVIEW).read_text(encoding="utf-8")
@@ -234,7 +263,8 @@ def catalog_text(root: Path, trusted: bool, groups=None) -> str:
     allowed = catalog.allowed_groups(trusted, narrowed=groups)
     lines = [
         "repo-brief's own tools: repo_context, repo_search, repo_graph, repo_dependents, "
-        "repo_tools, repo_facts and repo_fact; resources repo://overview and repo://map."
+        "repo_changed, repo_tools, repo_facts and repo_fact; resources repo://overview and "
+        "repo://map."
     ]
     if not trusted:
         lines.append(

@@ -19,6 +19,7 @@ from mcp.types import ToolAnnotations
 from .. import catalog, log as log_mod, overview, trust
 from . import settings as settings_mod
 from . import tools as tools_mod
+from . import watch as watch_mod
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 RUNS_PROJECT = ToolAnnotations(read_only_hint=False, open_world_hint=False)
@@ -117,8 +118,9 @@ def _instructions(root: Path, trusted: bool, groups: list, description: str = ""
         "repo_context finds where something lives and returns a read plan; repo_search "
         "ranks the files by the words they contain, for the names the code uses; "
         "repo_graph shows how the areas depend on each other; repo_dependents finds the "
-        "usages of a class, for what uses it and what a change to it reaches; repo_tools "
-        "lists the repo's scripts; "
+        "usages of a class, for what uses it and what a change to it reaches; repo_changed "
+        "lists the files the current change touches, what uses them and the tests to run; "
+        "repo_tools lists the repo's scripts; "
         "repo_facts searches the facts the adapter extracted and repo_fact opens one.",
         "Resources: repo://overview and repo://map.",
     ]
@@ -164,29 +166,32 @@ def build_server(root: Path, adapter, trusted=None, groups=None) -> MCPServer:
         middleware=[LogCalls(root)],
     )
 
+    watch = watch_mod.Watch(root, adapter)
+
+    def read(tool: str, work) -> str:
+        # The answer first, then the look at the tree: the first look dates the
+        # files the answer was read from.
+        return watch.lead(tools_mod.guard(tool, work))
+
     @server.tool(description=_described(description, tools_mod.CONTEXT_DESCRIPTION), annotations=READ_ONLY)
     def repo_context(query: str) -> str:
-        return tools_mod.guard(
-            "repo_context", lambda: tools_mod.context_text(root, adapter, query)
-        )
+        return read("repo_context", lambda: tools_mod.context_text(root, adapter, query))
 
     @server.tool(description=_described(description, tools_mod.SEARCH_DESCRIPTION), annotations=READ_ONLY)
     def repo_search(query: str, limit: int = 10) -> str:
-        return tools_mod.guard(
-            "repo_search", lambda: tools_mod.search_text(root, adapter, query, limit)
-        )
+        return read("repo_search", lambda: tools_mod.search_text(root, adapter, query, limit))
 
     @server.tool(description=_described(description, tools_mod.GRAPH_DESCRIPTION), annotations=READ_ONLY)
     def repo_graph(area: str = "", task: str = "") -> str:
-        return tools_mod.guard(
-            "repo_graph", lambda: tools_mod.graph_text(root, adapter, area=area, task=task)
-        )
+        return read("repo_graph", lambda: tools_mod.graph_text(root, adapter, area=area, task=task))
 
     @server.tool(description=_described(description, tools_mod.DEPENDENTS_DESCRIPTION), annotations=READ_ONLY)
     def repo_dependents(name: str) -> str:
-        return tools_mod.guard(
-            "repo_dependents", lambda: tools_mod.dependents_text(root, adapter, name)
-        )
+        return read("repo_dependents", lambda: tools_mod.dependents_text(root, adapter, name))
+
+    @server.tool(description=_described(description, tools_mod.CHANGED_DESCRIPTION), annotations=READ_ONLY)
+    def repo_changed(base: str = "") -> str:
+        return read("repo_changed", lambda: tools_mod.changed_text(root, adapter, base))
 
     @server.tool(
         description=_described(

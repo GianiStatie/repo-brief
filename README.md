@@ -53,6 +53,15 @@ uv tool install "git+https://github.com/GianiStatie/repo-brief"
 uv tool install "repo-brief[mcp] @ git+https://github.com/GianiStatie/repo-brief"
 ```
 
+Or, in Claude Code only, add it as a plugin. It serves whichever project the
+session is in, with the two skills and the command line. The server needs `uv`
+on the machine, and the command line Python 3.9 or later:
+
+```
+/plugin marketplace add GianiStatie/repo-brief
+/plugin install repo-brief@repo-brief
+```
+
 Then, in a repository:
 
 ```bash
@@ -63,7 +72,8 @@ repo-brief update                      # after edits or a pull
 
 `init` writes the adapter only when the repo has none, installs the two skills,
 and builds `.repo-brief/map.md`, `.repo-brief/overview.md` and
-`.repo-brief/tools.json`. Re-run `init` or `update` whenever the tree moves.
+`.repo-brief/tools.json`. Re-run `init` or `update` whenever the tree moves;
+`repo-brief hook` has git run `update` after every pull.
 
 On a large repository, `repo-brief update --index` turns on an optional local
 index: files are re-read only when they change, and `context` opens only the
@@ -101,7 +111,8 @@ repo-brief init --local --trust
 Nothing else is written outside the repository unless you ask:
 `~/.config/repo-brief/trust.json` after `repo-brief trust`,
 `~/.config/repo-brief/check.json` after `repo-brief overview --checker` or
-`--auto-confirm`, and the optional log after `repo-brief log --enable`. [SPEC.md](SPEC.md#layout) has the full layout.
+`--auto-confirm`, the optional log after `repo-brief log --enable`, and two
+hooks in the checkout's `.git/hooks/` after `repo-brief hook`. [SPEC.md](SPEC.md#layout) has the full layout.
 
 ## Commands
 
@@ -116,7 +127,7 @@ Nothing else is written outside the repository unless you ask:
 | `index [--check]` | write, or verify, the map structure |
 | `context "<q>" [--brief] [--json]` | rank what matters and return a read plan |
 | `search "<words>" [--json]` | rank the files by the words they contain (BM25): code, tests, config, views and notes, each with its best lines |
-| `graph [area]` | dependency view; `--task <q>` for a query's subgraph, `--dependents <class>` for what uses a class |
+| `graph [area]` | dependency view; `--task <q>` for a query's subgraph, `--dependents <class>` for what uses a class, `--changed [BASE]` for what the uncommitted work reaches and the tests to run |
 | `preflight` | stale map, stale profile, missing front doors, broken `res://` refs, overview statements whose source lines changed |
 | `doctor` | what detection and the adapter see |
 | `archive [--apply PATH...]` | review, or move, finished docs |
@@ -126,6 +137,7 @@ Nothing else is written outside the repository unless you ask:
 | `log [--enable] [--calls]` | turn on, or read, the optional record of what clients call |
 | `log import [--from claude\|opencode]` | copy questions and tool calls from Claude Code and OpenCode sessions |
 | `log eval [--max N] [--split S] [--save P] [--compare P]` | replay imported questions at the commit of the moment and score the plan |
+| `hook [--remove]` | run `update` in the background after a pull, from a git hook on this machine |
 | `serve` / `connect` | the MCP face (below) |
 
 ## One MCP server per repo
@@ -143,11 +155,17 @@ repo-brief connect --into ~/orchestrator --apply   # register it in that project
 ```
 
 The server offers `repo_context`, `repo_search`, `repo_graph`, `repo_dependents`
-(the files that use a class), `repo_tools`, `repo_facts` and `repo_fact`, plus
+(the files that use a class), `repo_changed` (the files the current change
+touches, what uses them and the tests to run), `repo_tools`, `repo_facts` and
+`repo_fact`, plus
 one tool per script group the client may use
 (`repo_inspect`, `repo_dev`, `repo_debug`), whose description lists that
 group's scripts. The overview and map are resources, `repo://overview` and
 `repo://map`. `connect` knows Claude Code and OpenCode.
+
+A server answers from the tree it read when it started. Once files are added,
+removed or (without the index) edited, its answers start with a line that says
+which, so an agent knows to Grep for them until a new session starts.
 
 Facts are the named things a repository's adapter extracts, such as feature
 flags. `repo-brief facts gold experience` searches names, summaries, tickets

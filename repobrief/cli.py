@@ -1,6 +1,6 @@
 """Command line: init, update, index, context, search, graph, archive, preflight,
 doctor, scaffold, profile, writing, skill, trust, overview, facts, tools, serve, log,
-connect."""
+connect, hook."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,9 @@ from repobrief import archive as archive_mod
 from repobrief import catalog as catalog_mod
 from repobrief import facts as facts_mod
 from repobrief import graph as graph_mod
+from repobrief import hooks as hooks_mod
 from repobrief import index as index_mod
+from repobrief import changes as changes_mod
 from repobrief import checker, kernel, log as log_mod, overview as overview_mod, render, trust
 from repobrief import sources as sources_mod
 from repobrief.adapters.generic import GenericAdapter
@@ -376,9 +378,11 @@ def cmd_graph(args) -> int:
             units = [unit for unit in units if unit.kind != "archive"]
         edges, areas = graph_mod.build(root, adapter, units, detected.source_root, detected.autoloads)
 
-        modes = sum(bool(value) for value in (args.area, args.task, args.hubs, args.dependents))
+        modes = sum(
+            bool(value) for value in (args.area, args.task, args.hubs, args.dependents, args.changed)
+        )
         if modes > 1:
-            print("use only one of an area, --task, --hubs or --dependents", file=sys.stderr)
+            print("use only one of an area, --task, --hubs, --dependents or --changed", file=sys.stderr)
             return 2
 
         if args.kinds:
@@ -390,6 +394,14 @@ def cmd_graph(args) -> int:
             found = graph_mod.dependents(units, edges, args.dependents, kinds)
             print(json.dumps(found, indent=2) if args.json else graph_mod.render_dependents(found))
             return 0 if found["targets"] else 1
+        if args.changed:
+            paths, problem = changes_mod.changed_files(root, args.changed)
+            if problem:
+                print(problem, file=sys.stderr)
+                return 2
+            found = graph_mod.reach(units, edges, paths, kernel.tests_for(units), kinds)
+            print(json.dumps(found, indent=2) if args.json else graph_mod.render_reach(found, args.changed))
+            return 0
         if args.task:
             context = kernel.build_context(
                 root, adapter, args.task, args.limit, units=units, usage_index=state
@@ -1193,15 +1205,19 @@ def cmd_serve(args) -> int:
     return 0
 
 
-def _server_command(root: Path) -> list:
-    """How a client starts this repo's server, by absolute path.
+def _binary() -> list:
+    """repo-brief by absolute path, for a caller that runs it with its own PATH.
 
-    A client launches servers with its own PATH, which often lacks
-    `~/.local/bin`, so a bare `repo-brief` would not be found.
+    A client or a git hook often lacks `~/.local/bin`, so a bare `repo-brief`
+    would not be found.
     """
     found = shutil.which("repo-brief")
-    binary = [os.path.abspath(found)] if found else [sys.executable, "-m", "repobrief.cli"]
-    return binary + ["serve", "--root", str(root)]
+    return [os.path.abspath(found)] if found else [sys.executable, "-m", "repobrief.cli"]
+
+
+def _server_command(root: Path) -> list:
+    """How a client starts this repo's server."""
+    return _binary() + ["serve", "--root", str(root)]
 
 
 def _server_name(name: str) -> str:
@@ -1256,6 +1272,33 @@ def cmd_connect(args) -> int:
     if target is not None and not args.apply:
         print("--apply runs them. ", end="")
     print("The server starts when the client connects; there is no separate `run` step.")
+    return 0
+
+
+def cmd_hook(args) -> int:
+    """Install, or remove, the git hook that runs `update` after a pull."""
+    root = Path(args.root).resolve()
+    try:
+        if args.remove:
+            done = hooks_mod.remove(root)
+        else:
+            # A hook runs at the top of the work tree, so the repository is
+            # named from there: the hook still works once the checkout moves.
+            prefix = subprocess.run(
+                ["git", "rev-parse", "--show-prefix"], cwd=root, capture_output=True, text=True
+            ).stdout.strip()
+            done = hooks_mod.install(root, _binary() + ["update", "--root", prefix or "."])
+    except hooks_mod.NoHooks as exc:
+        print("no hook: %s" % exc, file=sys.stderr)
+        return 1
+    for name, state in done:
+        print("%s: %s" % (name, state))
+    if args.remove:
+        if not done:
+            print("no repo-brief hook here")
+        return 0
+    print("`repo-brief update` now runs in the background after a pull, on this machine only.")
+    print("It reads the repository with the adapter the pull brought; `repo-brief hook --remove` undoes this.")
     return 0
 
 
@@ -1433,6 +1476,10 @@ def main(argv=None) -> int:
     graph.add_argument("--task", help="only the files a query surfaces")
     graph.add_argument("--hubs", action="store_true", help="singletons and the areas that reach them")
     graph.add_argument("--dependents", metavar="NAME", help="the files that use a class or file")
+    graph.add_argument(
+        "--changed", nargs="?", const=changes_mod.DEFAULT_BASE, metavar="BASE",
+        help="the files that differ from a commit (default: HEAD), what uses them and the tests to run",
+    )
     graph.add_argument("--limit", type=int, default=8)
     graph.add_argument("--kinds", help="comma-separated edge kinds (default: %s)" % ",".join(graph_mod.DEFAULT_KINDS))
     graph.add_argument("--all", action="store_true", help="include scene and doc edges")
@@ -1583,6 +1630,12 @@ def main(argv=None) -> int:
     connect_parser.add_argument("--name", help="the server's name in the client (default: the repo's folder name)")
     connect_parser.add_argument("--apply", action="store_true", help="run the commands in --into DIR, not just print them")
     connect_parser.set_defaults(func=cmd_connect)
+
+    hook_parser = sub.add_parser(
+        "hook", parents=[common], help="run `update` after a pull, from a git hook on this machine"
+    )
+    hook_parser.add_argument("--remove", action="store_true", help="take the hook out again")
+    hook_parser.set_defaults(func=cmd_hook)
 
     args = parser.parse_args(argv)
     return args.func(args)

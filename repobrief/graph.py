@@ -419,6 +419,85 @@ def render_dependents(found: dict) -> str:
     return "\n".join(lines + [unlinked])
 
 
+def reach(units, edges, changed, coverage: dict, kinds=DEFAULT_KINDS) -> dict:
+    """What a set of changed files reaches: their users, and the tests to run.
+
+    `coverage` is `kernel.tests_for`: each test with the files it names. A
+    file's users are the files that link to it, one step and no further: the
+    second step is most of the repository, and names nothing to look at. A
+    changed file is never listed as another's user; it is already in hand.
+    """
+    known = {unit.path: unit for unit in units}
+    changed = sorted(set(changed))
+    mapped = [path for path in changed if path in known]
+    in_hand = set(mapped)
+    sources = {unit.path for unit in units if visible(unit, kinds)} - in_hand
+    users: dict[str, dict[str, str]] = {path: {} for path in mapped}
+    for edge in edges:
+        if edge.target in in_hand and edge.kind in kinds and edge.source in sources:
+            # A subclass that also names its parent is a subclass first.
+            if users[edge.target].get(edge.source) != "extends":
+                users[edge.target][edge.source] = edge.kind
+    covering: dict[str, list[str]] = {}
+    for test, covered in coverage.items():
+        for path in covered:
+            covering.setdefault(path, []).append(test)
+    files = [
+        {
+            "path": path,
+            "users": [{"path": user, "kind": kind} for user, kind in sorted(users[path].items())],
+            "tests": sorted(covering.get(path, [])),
+        }
+        for path in mapped
+    ]
+    direct = {test for item in files for test in item["tests"]}
+    direct |= {path for path in mapped if known[path].kind == "test"}
+    through = {
+        test for item in files for user in item["users"] for test in covering.get(user["path"], [])
+    }
+    return {
+        "changed": files,
+        "unmapped": [path for path in changed if path not in known],
+        "tests": sorted(direct),
+        "user_tests": sorted(through - direct),
+    }
+
+
+# How many of a file's users one line names; the rest are a count.
+REACH_USERS = 8
+
+
+def render_reach(found: dict, base: str = "HEAD") -> str:
+    """The changed files, each with its users and tests, then every test to run."""
+    count = len(found["changed"]) + len(found["unmapped"])
+    if not count:
+        return "Nothing changed since %s." % base
+    lines = ["%d file%s changed since %s." % (count, "" if count == 1 else "s", base)]
+    marked = False
+    for item in found["changed"]:
+        lines.append(item["path"])
+        users = item["users"]
+        if users:
+            marked = marked or any(user["kind"] == "extends" for user in users)
+            names = [user["path"] + ("*" if user["kind"] == "extends" else "") for user in users]
+            more = len(names) - REACH_USERS
+            shown = ", ".join(names[:REACH_USERS]) + (" and %d more" % more if more > 0 else "")
+            lines.append("  used by %d: %s" % (len(names), shown))
+        if item["tests"]:
+            lines.append("  tests: %s" % ", ".join(item["tests"]))
+    if found["unmapped"]:
+        lines.append("Not in the map (deleted, or not a file it reads): %s" % ", ".join(found["unmapped"]))
+    if found["tests"]:
+        lines.append("Tests that name the changed files (%d): %s" % (len(found["tests"]), ", ".join(found["tests"])))
+    if found["user_tests"]:
+        lines.append("Tests that name the files that use them (%d): %s"
+                     % (len(found["user_tests"]), ", ".join(found["user_tests"])))
+    if not found["tests"] and not found["user_tests"]:
+        lines.append("No test names these files.")
+    note = "Templates, config and method calls are not links: Grep for those."
+    return "\n".join(lines + [("* extends or implements it. " if marked else "") + note])
+
+
 def hub_graph(units, edges, areas, autoloads: dict, kinds=("uses",)) -> dict:
     """Singletons as hubs, with the areas that reach them."""
     script_to_name = {path: name for name, path in autoloads.items()}

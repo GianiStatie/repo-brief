@@ -54,6 +54,8 @@ If the repo wraps the tool (`./tools/dev.sh context ...`), use the wrapper.
   re-read an unchanged image.
 - **Tests:** run the focused suite while iterating; run the full suite once
   before finishing. Read the failure block, not the tail of the log.
+  `repo-brief graph --changed` names the tests that cover what you changed and
+  the files that use it.
 - **Broad reviews:** split by area and delegate; a 100-file diff read linearly
   in one context is the most expensive shape.
 - **Time:** if a task is still exploring after two rounds of retrieval, write

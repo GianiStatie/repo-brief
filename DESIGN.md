@@ -237,6 +237,14 @@ while one sub-package holds at least 80% of the classes below. The graph
 offers area rollups, a task subgraph, hub ranking and a whole-repo view,
 rendered as Mermaid. Every view is recomputed on demand.
 
+`graph --changed` turns the same links round for a change in progress: the
+files git says differ from a commit, the files that link to each, and the tests
+that name them. It stops at one step. The second step along the links is most
+of a repository and names nothing to look at, and the tests are split the same
+way, those that name a changed file first and those that name its users after,
+so a reader can stop at the first list. Like every view it is computed when
+asked and never kept: git already holds what changed.
+
 The graph does not rank the brief. It was tried: the name and body hits ran one
 step along the edges, and back along them at half strength, and that order
 joined the fusion as a third list. Replayed over the logs of two repositories,
@@ -349,6 +357,23 @@ kept on the machine, like trust, because a repository that could name it would
 have `update` run whatever it chose. Running it from `update` is off until
 asked for, so a refresh costs nothing unless the user decided it may.
 
+A running server is a derived layer too, and the one nothing verified: its
+adapter keeps the file list it started with, and without the index the text it
+read. So each answer is checked against the tree as it is, by the walk
+detection uses, and starts with one line when files were added, removed or
+edited since. The line names files rather than saying "stale", because the
+question an agent has is whether the answer in front of it missed the file it
+just wrote. It says so and reads nothing again: a server that reloaded itself
+mid-session would answer the same question two ways, and the reload is in
+[BACKLOG.md](BACKLOG.md) for when that is worth designing.
+
+`update` after a pull is the one refresh nobody remembers, so `repo-brief hook`
+gives it to git: `post-merge` and `post-rewrite` run it in the background. The
+hooks are a fact of the machine, like trust, and for the same reason: the
+command names a path on this machine, and a repository that could install a
+hook would run what it chose on every pull. So hooks a repository commits
+through `core.hooksPath` are never written to.
+
 `doctor` prints what detection and the adapter see -- parsers, manifests,
 decisions, open work, tests, autoloads, archive, unit and edge counts -- for
 when a result looks wrong.
@@ -402,6 +427,10 @@ when a result looks wrong.
 | `serve.json` settings | `repobrief/serve/settings.py` |
 | Map, brief and search rendering | `repobrief/render.py` |
 | Edge inference and graph views | `repobrief/graph.py` |
+| Which files a change touches | `repobrief/changes.py` |
+| What a server says about a tree that moved | `repobrief/serve/watch.py` |
+| The git hook that runs `update` | `repobrief/hooks.py` |
+| The Claude Code plugin | `.claude-plugin/plugin.json`, `bin/repo-brief` |
 | Archive rules | `repobrief/archive.py` |
 | Commands and checks | `repobrief/cli.py` |
 

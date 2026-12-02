@@ -362,6 +362,29 @@ def _local_visible(root: Path, skip_dirs) -> set:
     return found
 
 
+def walked(root: Path, skip_dirs):
+    """Every file detection counts, as it is on disk now.
+
+    A server asks again later, to tell which files appeared or went since it
+    read the tree, so the rule for what counts lives here once.
+    """
+    # Outside git every file counts already; the local trees only add back
+    # what a checkout's exclusions would hide.
+    visible = git_files(root, skip_dirs)
+    hidden: tuple = ()
+    if visible is not None:
+        visible |= _local_visible(root, skip_dirs)
+    elif (root / STATE_DIR / LOCAL_FILE).is_file():
+        # Outside git nothing excludes the skills a local setup installed; they
+        # are repo-brief's, not the repo's, as `.git/info/exclude` says in a checkout.
+        hidden = tuple("%s/%s/" % (SKILL_TARGET_DIR, name) for name in SKILL_NAMES)
+
+    for path in walk_files(root, skip_dirs, visible):
+        if hidden and path.relative_to(root).as_posix().startswith(hidden):
+            continue
+        yield path
+
+
 def detect(root: Path, skip_dirs=None) -> Detected:
     """Walk the tree once. `skip_dirs` lets an adapter name its generated trees.
 
@@ -382,21 +405,8 @@ def detect(root: Path, skip_dirs=None) -> Detected:
     archived = set()
     main_roots, test_roots = set(), set()
 
-    # Outside git every file counts already; the local trees only add back
-    # what a checkout's exclusions would hide.
-    visible = git_files(root, skip)
-    hidden: tuple = ()
-    if visible is not None:
-        visible |= _local_visible(root, skip)
-    elif (root / STATE_DIR / LOCAL_FILE).is_file():
-        # Outside git nothing excludes the skills a local setup installed; they
-        # are repo-brief's, not the repo's, as `.git/info/exclude` says in a checkout.
-        hidden = tuple("%s/%s/" % (SKILL_TARGET_DIR, name) for name in SKILL_NAMES)
-
-    for path in walk_files(root, skip, visible):
+    for path in walked(root, skip):
         relative = path.relative_to(root)
-        if hidden and relative.as_posix().startswith(hidden):
-            continue
         found.files.append(relative)
         prefix = archive_prefix(relative)
         if prefix:

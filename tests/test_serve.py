@@ -23,9 +23,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from repobrief import catalog, log, overview  # noqa: E402
+from repobrief import catalog, index, log, overview  # noqa: E402
 from repobrief.adapters.generic import GenericAdapter  # noqa: E402
-from repobrief.serve import settings, tools  # noqa: E402
+from repobrief.serve import settings, tools, watch  # noqa: E402
 
 HAS_MCP = importlib.util.find_spec("mcp") is not None
 LATEST_PROTOCOL_VERSION = ""
@@ -193,6 +193,75 @@ class GuardTest(unittest.TestCase):
         self.assertIn("repo-brief graph", answer)
 
 
+class WatchTest(Env):
+    """What a server says once the tree has moved on from the one it read."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = 0.0
+        self.watch = watch.Watch(self.root, self.adapter, clock=lambda: self.now)
+        self.adapter.units(self.root)
+
+    def later(self) -> str:
+        self.now += watch.INTERVAL_SECONDS
+        return self.watch.note()
+
+    def edit(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.write_text(text, encoding="utf-8")
+        stamp = path.stat().st_mtime_ns + 2_000_000_000
+        os.utime(path, ns=(stamp, stamp))
+
+    def test_a_tree_that_stood_still_gets_no_note(self):
+        self.assertEqual(self.watch.note(), "")
+        self.assertEqual(self.later(), "")
+        self.assertEqual(self.watch.lead("1. godot/src/player.gd"), "1. godot/src/player.gd")
+
+    def test_added_removed_and_edited_files_are_named(self):
+        self.assertEqual(self.watch.note(), "")
+        (self.root / "godot/src/stand.gd").write_text("class_name Stand\n", encoding="utf-8")
+        (self.root / "docs/index.md").unlink()
+        self.edit("godot/src/player.gd", "class_name Player\n")
+        note = self.later()
+        self.assertIn("1 added (godot/src/stand.gd)", note)
+        self.assertIn("1 removed (docs/index.md)", note)
+        self.assertIn("1 edited (godot/src/player.gd)", note)
+        self.assertIn("until a new session starts", note)
+        self.assertTrue(self.watch.lead("the answer").endswith("\n\nthe answer"))
+
+    def test_a_file_git_ignores_is_no_news(self):
+        self.assertEqual(self.watch.note(), "")
+        (self.root / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+        (self.root / "ora.log").write_text("ora\n", encoding="utf-8")
+        self.assertEqual(self.later(), "")
+
+    def test_a_burst_of_calls_looks_at_the_tree_once(self):
+        self.assertEqual(self.watch.note(), "")
+        (self.root / "godot/src/stand.gd").write_text("class_name Stand\n", encoding="utf-8")
+        self.assertEqual(self.watch.note(), "")
+        self.assertIn("1 added", self.later())
+
+    def test_many_files_are_counted_past_the_first_few(self):
+        self.assertEqual(self.watch.note(), "")
+        for number in range(7):
+            (self.root / ("godot/src/stand_%d.gd" % number)).write_text("extends Node\n", encoding="utf-8")
+        self.assertIn("7 added (godot/src/stand_0.gd, godot/src/stand_1.gd, godot/src/stand_2.gd, "
+                      "godot/src/stand_3.gd and 3 more)", self.later())
+
+    def test_with_the_index_on_an_edit_is_read_again_and_is_no_news(self):
+        index.Index(self.root).ensure(self.adapter)
+        self.assertEqual(self.watch.note(), "")
+        self.edit("godot/src/player.gd", "class_name Player\n")
+        self.assertEqual(self.later(), "")
+        (self.root / "godot/src/stand.gd").write_text("class_name Stand\n", encoding="utf-8")
+        self.assertIn("1 added (godot/src/stand.gd)", self.later())
+
+    def test_an_adapter_with_no_walk_to_repeat_gets_no_note(self):
+        from repobrief.contract import Adapter
+
+        self.assertEqual(watch.Watch(self.root, Adapter()).note(), "")
+
+
 @unittest.skipUnless(HAS_MCP, "needs repo-brief[mcp]")
 class ServerTest(Env):
     def server(self, **options):
@@ -206,8 +275,8 @@ class ServerTest(Env):
     def test_an_untrusted_repo_gets_no_script_tools(self):
         self.assertEqual(
             self.names(self.server(trusted=False)),
-            {"repo_context", "repo_search", "repo_graph", "repo_dependents", "repo_tools",
-             "repo_facts", "repo_fact"},
+            {"repo_context", "repo_search", "repo_graph", "repo_dependents", "repo_changed",
+             "repo_tools", "repo_facts", "repo_fact"},
         )
 
     def test_a_trusted_repo_gets_one_tool_per_group_it_has(self):
@@ -282,6 +351,27 @@ class ServerTest(Env):
         path.write_text("# Overview\n\n## Summary\n\nA game.\n\n%s\n" % long, encoding="utf-8")
         settings.set_description(self.root, "D" * settings.DESCRIPTION_LIMIT)
         self.assertLess(len(self.server(trusted=True).instructions), 4096)
+
+    def test_an_answer_is_led_by_what_changed_since_the_server_read_the_tree(self):
+        server = self.server()
+        first = asyncio.run(server.call_tool("repo_search", {"query": "strict"})).content[0].text
+        self.assertTrue(first.startswith("1. tools/check_docs.py ("), first)
+        (self.root / "tools/stand.py").write_text("STRICT = True\n", encoding="utf-8")
+        kept = watch.INTERVAL_SECONDS
+        self.addCleanup(setattr, watch, "INTERVAL_SECONDS", kept)
+        watch.INTERVAL_SECONDS = 0.0
+        second = asyncio.run(server.call_tool("repo_search", {"query": "strict"})).content[0].text
+        self.assertTrue(
+            second.startswith("Note: the tree changed since this server read it: 1 added (tools/stand.py)"),
+            second,
+        )
+        self.assertIn("\n\n1. tools/check_docs.py (", second)
+
+    def test_changed_lists_what_the_work_in_progress_reaches(self):
+        (self.root / "godot/src/player.gd").write_text("class_name Player\nextends Node\n", encoding="utf-8")
+        result = asyncio.run(self.server().call_tool("repo_changed", {}))
+        self.assertTrue(result.content[0].text.startswith("1 file changed since HEAD.\ngodot/src/player.gd"))
+        self.assertIn("repo_changed", self.server().instructions)
 
     def test_overview_and_map_are_resources(self):
         uris = {str(item.uri) for item in asyncio.run(self.server().list_resources())}
@@ -482,8 +572,8 @@ class HttpTest(Env):
         names, text = asyncio.run(session())
         self.assertEqual(
             names,
-            {"repo_context", "repo_search", "repo_graph", "repo_dependents", "repo_tools",
-             "repo_facts", "repo_fact"},
+            {"repo_context", "repo_search", "repo_graph", "repo_dependents", "repo_changed",
+             "repo_tools", "repo_facts", "repo_fact"},
         )
         self.assertIn("godot/src/player.gd", text)
 

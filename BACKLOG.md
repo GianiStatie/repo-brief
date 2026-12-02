@@ -26,6 +26,13 @@ The tools state no facts, but they choose what the agent reads first.
   name it is not: "who controls a Stand → `standUser`, not `StandController`".
   The server sends the overview at the start of every session, so the agent
   starts from the right name. Check: the same comparison.
+- [ ] **Rank what the code is for, not only what it is called.** Have the
+  user's agent write a line per area in the overview's written half, each with
+  its source comment, and rank those lines as a field of the area's files. A
+  question that shares no word with a file's names or body could then reach it
+  by what it does, and the source comments already say when a line has gone
+  out of date. It costs the user's agent one reading of each area. Check:
+  `log eval --compare` on the typed questions, with and without the lines.
 
 ## Ranking and the replay
 
@@ -59,6 +66,18 @@ the bar; [DESIGN.md](DESIGN.md#the-graph) records the result.
 - [ ] **A language setting**, English by default, only if a stemmer for another
   language is ever wanted: the plural rule is the only English part.
 
+## Parsers
+
+- [ ] **Read more languages for their symbols and imports.** A file no parser
+  reads ranks by its path and its words only: no symbol anchors its read slice,
+  and it has no links, so `graph`, `--dependents` and `--changed` pass it by.
+  TypeScript and JavaScript first, since `extract` already reads their client
+  calls. Either with regular expressions, as Java is read, or with a grammar
+  behind an optional extra like `[mcp]`, which would cover more languages at
+  once and add the core's first third-party parser. Check: on a repository in
+  that language, `log eval --compare` before and after, and `--dependents` on
+  a few classes against Grep.
+
 ## History
 
 - [ ] **A history lookup by path, only for a client without a shell.** Given a
@@ -72,6 +91,7 @@ the bar; [DESIGN.md](DESIGN.md#the-graph) records the result.
 ## Server
 
 - [ ] **Reload after `update`.** A running server keeps the file list it started
-  with, so a new file reaches it only after a restart. The replay gives each
+  with, so a new file reaches it only after a restart. Since 0.6.0 each answer
+  says which files it has not seen, which tells the agent and fixes nothing. The replay gives each
   commit an adapter of its own; a server could start a new one when the map
   changes.

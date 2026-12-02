@@ -51,6 +51,7 @@ A local-only repository (`init --local`) keeps all of this out of git:
 | `~/.config/repo-brief/trust.json` | the repositories whose scripts repo-brief may run |
 | `~/.config/repo-brief/check.json` | the command `overview --check` asks, and whether `update` asks it by itself |
 | `~/.local/share/repo-brief/<repo>-<hash>.sqlite` | the optional interaction log, one per repository |
+| `.git/hooks/post-merge`, `.git/hooks/post-rewrite` | the hook that runs `update` after a pull, once `repo-brief hook` installed it; in the checkout, never in the repository |
 
 `REPO_BRIEF_CONFIG_DIR` and `REPO_BRIEF_DATA_DIR` move them; so do
 `XDG_CONFIG_HOME` and `XDG_DATA_HOME`.
@@ -61,6 +62,7 @@ A local-only repository (`init --local`) keeps all of this out of git:
 |---|---|
 | `repobrief/` | the core, standard library only |
 | `repobrief/serve/` | the MCP server, the tools it offers, and its settings; only `serve` imports the part that needs the extra |
+| `.claude-plugin/`, `bin/repo-brief` | the Claude Code plugin: its manifest, the catalog that lists it, and the command line for a session that has only the plugin |
 
 ## Trust
 
@@ -178,8 +180,9 @@ an MCP client starts) or streamable HTTP with `--http`.
   Like the written half, an agent or a person writes it; repo-brief never does.
 - Resources: `repo://overview` and `repo://map`.
 - Tools: `repo_context`, `repo_search`, `repo_graph`, `repo_dependents`,
-  `repo_tools` (the catalog), `repo_facts` and `repo_fact`, and one tool per
-  exposed script group. Every tool that only reads says so (`readOnlyHint`).
+  `repo_changed`, `repo_tools` (the catalog), `repo_facts` and `repo_fact`, and
+  one tool per exposed script group. Every tool that only reads says so
+  (`readOnlyHint`).
 - A read that raises is tried once more, then answered with a sentence naming
   the tool and the error. A tree can change while it is read; a client never
   gets a bare MCP failure.
@@ -189,6 +192,23 @@ an MCP client starts) or streamable HTTP with `--http`.
   class name or a path, and lists the files that import, extend or name it, by
   directory, subclasses marked. It reads the graph's links, so a template, a
   config file or a method call that names the class doesn't count.
+- `repo_changed` (and `graph --changed [BASE]`) lists the files that differ
+  from a commit, `HEAD` by default: staged and unstaged edits, deletions, and
+  new files git does not ignore, under the repository's own folder and outside
+  `.repo-brief/`. Each comes with the files that link to it, one step and no
+  further, and the tests that name it; then the tests that name the changed
+  files, and apart from them the tests that name their users. A changed file
+  is never listed as another's user, and a path the map does not hold is named
+  apart. A base that is not a commit is refused. Outside git there is no
+  change to read.
+- A server answers from the tree it read: the file list from when it started,
+  and without the index the files' text too. When files were added or removed
+  since, or edited with the index off, the answers of `repo_context`,
+  `repo_search`, `repo_graph`, `repo_dependents` and `repo_changed` start with
+  one line that counts them and names the first four of each. The tree is
+  looked at again at most every five seconds, by the rule detection walks it
+  with, and a look that fails adds nothing. The server reads nothing again
+  because of it; a new session does.
 
 ### Over HTTP
 
@@ -218,6 +238,48 @@ orchestrator project, never globally.
   client starts servers with its own `PATH`.
 - `--name` sets the server's name, which is the repository's folder name by
   default.
+
+### As a Claude Code plugin
+
+The repository is a Claude Code plugin and the catalog that lists it
+(`.claude-plugin/plugin.json` and `marketplace.json`), so a session can have
+repo-brief without an install or a `connect`.
+
+- The server is started for the session's project
+  (`--root ${CLAUDE_PROJECT_DIR}`) from the plugin's own checkout, by `uv`, with
+  the MCP library the extra names. The code that runs is the plugin's version,
+  never a newer one fetched at start.
+- The two skills come from `repobrief/skills/`, the copies `repo-brief skill`
+  installs, under the plugin's name: `repo-brief:retrieve` and
+  `repo-brief:document`. A repository that also ran `init` has both sets.
+- `bin/repo-brief` puts the command line on the session's `PATH`. It needs
+  Python 3.9 or later and nothing else.
+- The plugin's version is the package's; a test fails when they differ.
+- A project nobody ran `init` in is read by the generic adapter and has no map
+  or overview until `repo-brief init` or `update`.
+
+## The hook
+
+`repo-brief hook` has git run `repo-brief update` after a pull, so the index,
+the caches and a local-only map follow the tree without being asked.
+
+- It writes `post-merge`, for a pull that merges or fast-forwards, and
+  `post-rewrite`, for a pull that rebases; an amend runs nothing. `update`
+  runs in the background with its output dropped, so the pull returns at once.
+- The hooks go in the checkout's git directory, on this machine only. A
+  checkout whose `core.hooksPath` points anywhere else is refused: a path on
+  this machine does not belong in hooks a repository commits or a machine
+  shares.
+- A hook already there is kept, and one marked block is added to it when it is
+  a shell script; installing again replaces the block. A hook that is not a
+  shell script is left alone, and one git will not run is said so.
+- The command names repo-brief by its absolute path and the repository from the
+  top of the checkout, so a moved checkout keeps working.
+- `hook --remove` takes the block out, and deletes a hook that held nothing
+  else.
+- `update` loads the adapter, which is Python: with the hook on, the adapter a
+  pull brings runs right after it. Install it where you would run the
+  repository's Makefile unread.
 
 ## Search
 
@@ -373,5 +435,4 @@ plan size get a before-and-after on real questions instead of invented ones.
 Each line leaves this list when it lands.
 
 - `tools suggest`, `tools accept` and `tools reject`.
-- The `lookup` tool, Godot scene tools, and a git hook that runs `update` after
-  a pull.
+- The `lookup` tool and Godot scene tools.
