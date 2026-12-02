@@ -1,0 +1,27 @@
+{
+  "name": "repo-brief",
+  "displayName": "repo-brief",
+  "version": "0.6.0",
+  "description": "A map of the repository, a ranked read plan for a question, and what a change reaches, as MCP tools and two skills. Runs no model of its own.",
+  "author": {
+    "name": "GianiStatie",
+    "url": "https://github.com/GianiStatie"
+  },
+  "homepage": "https://github.com/GianiStatie/repo-brief",
+  "repository": "https://github.com/GianiStatie/repo-brief",
+  "license": "MIT",
+  "keywords": ["codebase", "retrieval", "context", "mcp"],
+  "skills": ["./repobrief/skills/"],
+  "mcpServers": {
+    "repo-brief": {
+      "command": "uv",
+      "args": [
+        "run", "--no-project", "--python", ">=3.10", "--with", "mcp>=2.3",
+        "python", "-m", "repobrief.cli", "serve", "--root", "${CLAUDE_PROJECT_DIR}"
+      ],
+      "env": {
+        "PYTHONPATH": "${CLAUDE_PLUGIN_ROOT}"
+      }
+    }
+  }
+}

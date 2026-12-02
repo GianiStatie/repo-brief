@@ -1,0 +1,16 @@
+{
+  "name": "repo-brief",
+  "description": "repo-brief as a Claude Code plugin: its MCP server for the project you are in, its two skills, and its command line.",
+  "owner": {
+    "name": "GianiStatie",
+    "url": "https://github.com/GianiStatie"
+  },
+  "plugins": [
+    {
+      "name": "repo-brief",
+      "source": "./",
+      "description": "A map of the repository, a ranked read plan for a question, and what a change reaches. Runs no model of its own.",
+      "category": "development"
+    }
+  ]
+}
