@@ -51,7 +51,9 @@ PROMPT = (
     "what the files show. Keep it under %d characters of Markdown, with no line numbers "
     "in the text. After each statement that a file settles, name the lines it rests on in "
     "a comment of its own, <!-- source: path/to/file#L10-L24 -->, with the narrowest range "
-    "that settles it. `repo-brief update` records what those lines say and follows them "
+    "that settles it. Put the comment right after the statement, not at the end of the "
+    "line: a comment is about the text since the comment before it, and a statement that "
+    "rests on several places takes several comments in a row. `repo-brief update` records what those lines say and follows them "
     "when they move, and `repo-brief preflight` names the statements whose lines changed. "
     "The comments do not count toward the limit and are not sent to agents."
     % (WRITTEN_START, WRITTEN_END, WRITE_LIMIT)

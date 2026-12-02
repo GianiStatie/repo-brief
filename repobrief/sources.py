@@ -26,6 +26,7 @@ SOURCE_RE = re.compile(
     r"<!-- source: (?P<path>[^\s#]+)(?:#L(?P<start>\d+)(?:-L?(?P<end>\d+))?)?"
     r"(?: (?P<hash>[0-9a-f]{12}))? -->"
 )
+LEADING_SPACE_RE = re.compile(r"[ \t]*" + SOURCE_RE.pattern)
 # What one comment turned out to be.
 CURRENT = "current"  # the lines hash as recorded
 MOVED = "moved"      # the same lines, at another place in the file
@@ -40,9 +41,11 @@ def strip(text: str) -> str:
     """The text without its source comments, as an agent should be sent it."""
     lines = []
     for line in text.split("\n"):
-        bare = SOURCE_RE.sub("", line)
+        bare = LEADING_SPACE_RE.sub("", line)
         if bare != line:
             bare = bare.rstrip()
+            if not line[:1].isspace():
+                bare = bare.lstrip()
             if not bare.strip():
                 continue
         lines.append(bare)
@@ -134,6 +137,24 @@ def _text(line: str) -> str:
     return " ".join(SOURCE_RE.sub("", line).split()).lstrip("-*# ")
 
 
+def _statements(line: str) -> list[str]:
+    """What each comment on the line is about: the text since the comment before it.
+
+    A line often holds several statements, each with its own lines behind it,
+    and a recheck asked about the whole line cannot be answered from the lines
+    that settle one part. Comments with nothing between them share a statement,
+    so one can rest on several places. A comment with no text before it is
+    about the whole line.
+    """
+    out: list[str] = []
+    end = 0
+    for match in SOURCE_RE.finditer(line):
+        said = _text(line[end:match.start()])
+        out.append(said or (out[-1] if out else _text(line)))
+        end = match.end()
+    return out
+
+
 def _short(text: str) -> str:
     return text if len(text) <= STATEMENT_WIDTH else text[:STATEMENT_WIDTH - 1].rstrip() + "…"
 
@@ -160,12 +181,15 @@ def refresh(root: Path, text: str, decide=None, every: bool = False) -> tuple[st
     results: list[dict] = []
     out = []
     for line in text.split("\n"):
-        def replace(match, line=line):
+        said = iter(_statements(line))
+
+        def replace(match, said=said):
             status, ref, comment = _resolve(root, match)
             path, start, end = _range(ref)
+            text = next(said)
             item = {
                 "status": status, "ref": ref, "path": path, "start": start, "end": end,
-                "text": _text(line), "statement": _short(_text(line)),
+                "text": text, "statement": _short(text),
             }
             results.append(item)
             if decide is None or status == MISSING or (status != CHANGED and not every):

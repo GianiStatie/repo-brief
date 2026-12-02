@@ -123,6 +123,34 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(text, self.recorded)
         self.assertIn("did not accept a statement", sources.problems(results)[0])
 
+    def test_a_comment_is_about_the_text_since_the_one_before(self):
+        text = (
+            "- Star Platinum is fast. <!-- source: stand.gd#L1-L2 --> It stops time. "
+            "<!-- source: stand.gd#L5-L5 --><!-- source: stand.gd#L4-L4 --> ORA."
+        )
+        _text, results = sources.refresh(self.root, text)
+        self.assertEqual(
+            [item["text"] for item in results],
+            ["Star Platinum is fast.", "It stops time.", "It stops time."],
+        )
+        self.assertEqual(sources.strip(text), "- Star Platinum is fast. It stops time. ORA.")
+
+    def test_a_comment_before_any_text_is_about_the_whole_line(self):
+        _text, results = sources.refresh(self.root, "<!-- source: stand.gd#L1-L2 --> Jotaro's Stand.")
+        self.assertEqual(results[0]["text"], "Jotaro's Stand.")
+        self.assertEqual(sources.strip("<!-- source: stand.gd -->  Jotaro's Stand."), "Jotaro's Stand.")
+
+    def test_only_the_statement_whose_lines_changed_is_named(self):
+        text = "Its range is two meters. <!-- source: stand.gd#L4-L4 --> It stops time. <!-- source: stand.gd#L5-L5 -->"
+        recorded, _results = sources.refresh(self.root, text)
+        self.stand.write_text(STAND.replace("SECONDS = 5", "SECONDS = 9"), encoding="utf-8")
+        asked = []
+        _text, results = sources.refresh(self.root, recorded, asked.append)
+        self.assertEqual([item["text"] for item in asked], ["It stops time."])
+        message = sources.problems(results)[0]
+        self.assertIn("It stops time.", message)
+        self.assertNotIn("two meters", message)
+
     def test_strip_leaves_the_text_an_agent_reads(self):
         text = "Stands:\n- Star Platinum. <!-- source: stand.gd#L1-L2 0123456789ab -->\n<!-- source: stand.gd -->\n- The World."
         self.assertEqual(sources.strip(text), "Stands:\n- Star Platinum.\n- The World.")

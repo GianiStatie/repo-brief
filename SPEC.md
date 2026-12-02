@@ -320,6 +320,10 @@ the start of every session.
   `<!-- source: path#L10-L24 -->`, or a whole file with no range. `update`
   records a hash of those lines in the comment. Whitespace inside a line does
   not count.
+- A comment is about the text between it and the comment before it on the same
+  line, so a line can hold several statements, each named and rechecked alone.
+  Comments with nothing between them share a statement, and a comment with no
+  text before it is about the whole line.
 - When the same lines sit elsewhere in the file, `update` rewrites the range to
   follow them; where two runs match, the one nearest the old place.
 - When the lines changed, or the file or the range is gone, the comment is left
