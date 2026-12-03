@@ -1,7 +1,7 @@
 {
   "name": "repo-brief",
   "displayName": "repo-brief",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A map of the repository, a ranked read plan for a question, and what a change reaches, as MCP tools and two skills. Runs no model of its own.",
   "author": {
     "name": "GianiStatie",
