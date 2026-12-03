@@ -290,7 +290,14 @@ def stale(root: Path) -> list[str]:
         text = (root / OVERVIEW).read_text(encoding="utf-8")
     except OSError:
         return []
-    _text, results = sources.refresh(root, _written(text))
+    block = _written(text)
+    _text, results = sources.refresh(root, block)
+    unread = sources.unreadable(block)
+    if unread:
+        return [
+            "overview: %d source comment(s) could not be read; each must be "
+            "<!-- source: path#L10-L24 -->" % unread
+        ] + sources.problems(results)
     return sources.problems(results)
 
 
@@ -315,10 +322,7 @@ def confirm(root: Path, refs=()) -> list[dict]:
 
     `refs` narrows it to the statements resting on those files or ranges.
     """
-    wanted = set(refs)
-    return _recheck(
-        root, lambda item: not wanted or item["ref"] in wanted or item["path"] in wanted
-    )
+    return _recheck(root, sources.accepting(refs))
 
 
 def check(root: Path, every: bool = False, ask=checker.ask) -> list[dict]:
@@ -327,11 +331,4 @@ def check(root: Path, every: bool = False, ask=checker.ask) -> list[dict]:
     A statement it calls supported is recorded again, at the lines it named.
     Any other answer leaves the comment alone and becomes the result's reason.
     """
-    def decide(item):
-        answer = ask(root, item)
-        if answer["verdict"] == checker.SUPPORTED:
-            return answer.get("range") or True
-        item["reason"] = ("%s: %s" % (answer["verdict"], answer.get("reason", ""))).rstrip(": ")
-        return None
-
-    return _recheck(root, decide, every)
+    return _recheck(root, checker.decider(root, ask), every)

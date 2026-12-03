@@ -100,6 +100,7 @@ repo-brief init --local --trust
 |---|---|---|
 | `.repo-brief/map.md` | every file, its symbols, tests and decisions | yes |
 | `.repo-brief/overview.md` | stack, layout, areas, entry points, docs, commands | yes |
+| `.repo-brief/pages/*.md` | how the code works, each statement with the lines it rests on; your agent writes them | yes |
 | `.repo-brief/profile.json` | what detection saw when the adapter was written | yes |
 | `.repo-brief/tools.json` | the repo's scripts and their groups | yes |
 | `.repo-brief/serve.json` | settings for `serve`: how long a script may run, the repo's one-line description | yes |
@@ -123,12 +124,13 @@ hooks in the checkout's `.git/hooks/` after `repo-brief hook`. [SPEC.md](SPEC.md
 | `overview --prompt` | print the instructions for your agent to write the overview's written half: purpose, domain words, main flows, and the lines each statement rests on (`update` keeps it and follows those lines) |
 | `overview --confirm [REF...]` | you rechecked the statements whose source lines changed: record the lines again |
 | `overview --check [--all]` | have a command you set recheck them (`--checker "claude -p"`), and confirm the ones it calls supported; `--auto-confirm on` lets `update` do it |
+| `pages [NAME]` | list the pages that say how the code works, or print one; `--prompt` prints the instructions for your agent to write them: five pages every repository gets, then pages for the questions the read plan missed (from the log, with `--asked N`), and `--confirm` and `--check` recheck their statements as for the overview |
 | `describe [--set TEXT]` | read or set the one line `serve` leads its instructions and every tool with, so a client with several repos can tell them apart |
 | `index [--check]` | write, or verify, the map structure |
 | `context "<q>" [--brief] [--json]` | rank what matters and return a read plan |
 | `search "<words>" [--json]` | rank the files by the words they contain (BM25): code, tests, config, views and notes, each with its best lines |
 | `graph [area]` | dependency view; `--task <q>` for a query's subgraph, `--dependents <class>` for what uses a class, `--changed [BASE]` for what the uncommitted work reaches and the tests to run |
-| `preflight` | stale map, stale profile, missing front doors, broken `res://` refs, overview statements whose source lines changed |
+| `preflight` | stale map, stale profile, missing front doors, broken `res://` refs, overview and page statements whose source lines changed |
 | `doctor` | what detection and the adapter see |
 | `archive [--apply PATH...]` | review, or move, finished docs |
 | `tools [--set ID GROUP]` | list the repo's scripts and their groups |
@@ -161,7 +163,7 @@ touches, what uses them and the tests to run), `repo_tools`, `repo_facts` and
 one tool per script group the client may use
 (`repo_inspect`, `repo_dev`, `repo_debug`), whose description lists that
 group's scripts. The overview and map are resources, `repo://overview` and
-`repo://map`. `connect` knows Claude Code and OpenCode.
+`repo://map`, and each page is one at `repo://pages/<name>`. `connect` knows Claude Code and OpenCode.
 
 A server answers from the tree it read when it started. Once files are added,
 removed or (without the index) edited, its answers start with a line that says
@@ -185,7 +187,11 @@ method, a table, a message key. Both return paths, lines and sizes for the agent
 to open. The overview's written half, what the project is for and the words its
 domain uses, is the agent's to write too: `repo-brief overview --prompt` prints
 the instructions, and the server sends the section at the start of every
-session. Up to 0.3.0 repo-brief ran an agent of its own (`ask`, `repo_ask`);
+session. So are the pages: `repo-brief pages --prompt` asks for a few Markdown
+files that say how the code works in the words a question is asked in, each
+statement naming the lines it rests on. `repo_context` ranks those statements
+beside names and bodies, so a question that shares no word with a file can
+still reach it, and quotes the ones that match with their lines. Up to 0.3.0 repo-brief ran an agent of its own (`ask`, `repo_ask`);
 0.4.0 removed it, since a client that has these tools investigates for itself
 and a second model run in between only adds cost.
 

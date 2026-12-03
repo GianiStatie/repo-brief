@@ -60,6 +60,7 @@ observations. An improvement worth building goes in [BACKLOG.md](BACKLOG.md).
 | 2026-11-10 | `skill` installed into `.opencode/skills/`, which only OpenCode reads | copy the skills into `.claude/skills/` by hand | fixed: `skill` installs into `.claude/skills/`, which OpenCode also reads, and removes the old copies |
 | 2026-11-10 | every map read as stale once; `index --check` said only "stale", and the instruction to re-index was in a commit message | run `repo-brief index` after upgrading | partial: README "Upgrading"; `--check` still cannot tell an upgrade from a changed repo |
 | 2026-11-13 | a Markdown table row could be larger than the whole slice cap, and a heading section could cost more than the plan | cap slices and the plan by bytes; a row over the cap is named in the path list, not sliced | fixed: byte cap, plan budget, path list |
+| 2026-12-02 | a source comment naming a path with a space did not parse, and nothing said so: the comment stayed in the text agents are sent, and its statement was never checked | cite a file whose path has no space, or drop the statement | fixed: a path may hold spaces; a comment that still does not parse is named by `update` and `preflight` |
 | 2026-11-14 | with views, config and tests in `search`'s results, agents opened more of them, and sessions cost no less than with 0.4.0's code-only search | read the path before opening; `context` for a question in plain words | open: a code-only default with an option to widen is a candidate; one run, so it may be chance |
 
 ## Lessons

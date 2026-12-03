@@ -263,8 +263,8 @@ def catalog_text(root: Path, trusted: bool, groups=None) -> str:
     allowed = catalog.allowed_groups(trusted, narrowed=groups)
     lines = [
         "repo-brief's own tools: repo_context, repo_search, repo_graph, repo_dependents, "
-        "repo_changed, repo_tools, repo_facts and repo_fact; resources repo://overview and "
-        "repo://map."
+        "repo_changed, repo_tools, repo_facts and repo_fact; resources repo://overview, "
+        "repo://map and repo://pages/<name>."
     ]
     if not trusted:
         lines.append(

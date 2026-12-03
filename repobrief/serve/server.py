@@ -16,7 +16,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 
-from .. import catalog, log as log_mod, overview, trust
+from .. import catalog, log as log_mod, overview, pages, trust
 from . import settings as settings_mod
 from . import tools as tools_mod
 from . import watch as watch_mod
@@ -26,6 +26,8 @@ RUNS_PROJECT = ToolAnnotations(read_only_hint=False, open_world_hint=False)
 # Claude Code keeps the first 4,096 characters of a server's instructions, and
 # the rest of ours stays under 1,500.
 WRITTEN_LIMIT = 2500
+# The pages are named in the instructions, within what is left of that.
+PAGES_LINE_LIMIT = 400
 DESCRIBED_PREFIX = "This repository"
 
 
@@ -110,7 +112,27 @@ def _described(description: str, text: str) -> str:
     return "%s: %s\n\n%s" % (DESCRIBED_PREFIX, description, text) if description else text
 
 
+def _pages_line(root: Path) -> str:
+    """The pages by name, as many as fit; "" when there are none."""
+    names = [row["name"] for row in pages.listing(root)]
+    if not names:
+        return ""
+    lead = (
+        "Pages say how the code works, each statement with the lines it rests on; "
+        "repo_context quotes the ones that match a question. Read one whole at "
+        "repo://pages/<name>: "
+    )
+    shown = []
+    for name in names:
+        if len(lead) + len(", ".join(shown + [name])) > PAGES_LINE_LIMIT - 20:
+            break
+        shown.append(name)
+    more = " and %d more" % (len(names) - len(shown)) if len(shown) < len(names) else ""
+    return "%s%s%s." % (lead, ", ".join(shown), more)
+
+
 def _instructions(root: Path, trusted: bool, groups: list, description: str = "") -> str:
+    named = _pages_line(root)
     lines = [
         "repo-brief server for the repository %r." % root.name,
         description,
@@ -123,6 +145,7 @@ def _instructions(root: Path, trusted: bool, groups: list, description: str = ""
         "repo_tools lists the repo's scripts; "
         "repo_facts searches the facts the adapter extracted and repo_fact opens one.",
         "Resources: repo://overview and repo://map.",
+        named,
     ]
     if groups:
         lines.append(
@@ -134,9 +157,9 @@ def _instructions(root: Path, trusted: bool, groups: list, description: str = ""
             "`repo-brief trust` allows them."
         )
     written = overview.written(root)
-    # The description comes out of the written half's share, so the whole still
-    # fits in what Claude Code keeps.
-    limit = WRITTEN_LIMIT - len(description)
+    # The description and the pages' names come out of the written half's share,
+    # so the whole still fits in what Claude Code keeps.
+    limit = WRITTEN_LIMIT - len(description) - len(named)
     if len(written) > limit:
         written = written[:limit].rsplit("\n", 1)[0] + "\n\n(The rest is in repo://overview.)"
     if written:
@@ -216,6 +239,10 @@ def build_server(root: Path, adapter, trusted=None, groups=None) -> MCPServer:
     @server.resource("repo://overview", mime_type="text/markdown")
     def repo_overview() -> str:
         return tools_mod.overview_text(root) or "No overview yet; run `repo-brief update`."
+
+    @server.resource("repo://pages/{name}", mime_type="text/markdown")
+    def repo_page(name: str) -> str:
+        return pages.read(root, name) or "No page %r; the server's instructions name the pages." % name
 
     @server.resource("repo://map", mime_type="text/markdown")
     def repo_map() -> str:

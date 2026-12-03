@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Callable, Iterable
 
-from . import cochange
+from . import cochange, pages
 from .contract import Adapter, Item, Source, Unit
 from .detect import is_archived
 from .index import body_text, fold, pieces, word_counts, words_for
@@ -67,6 +67,10 @@ BM25_B = 0.75
 RRF_K = 60
 # How far down each ranking the fusion reads; it was measured fusing the top 20.
 RRF_DEPTH = 20
+# A page's statements are few and each names its lines, so only the best few
+# join the fusion: past them a match is a shared word, not a pointer.
+PAGES_DEPTH = 5
+PAGES_SHOWN = 3
 # The body ranking reads code, as the usage scan does; prose has its own section.
 BODY_KINDS = ("source", "test", "file")
 
@@ -390,6 +394,39 @@ def body_scores(bodies, tokens: Iterable[str], paths: set[str]) -> dict[str, flo
             norm = BM25_K1 * (1 - BM25_B + BM25_B * lengths[path] / average)
             scores[path] = scores.get(path, 0.0) + idf * count * (BM25_K1 + 1) / (count + norm)
     return scores
+
+
+def statement_scores(statements: list[dict], tokens: Iterable[str]) -> list[tuple[float, dict]]:
+    """The pages' statements that answer the query, best first, with BM25 over their text.
+
+    A statement is a sentence, so one shared word is chance: it must name two
+    of the query's words, and a third of the words the pages know, which is
+    what keeps a whole pasted requirement from needing a third of itself in one
+    sentence. A query of one word needs that word.
+    """
+    tokens = list(tokens)
+    words = [set(forms) for forms in _query_words(tokens)]
+    hits = []
+    for statement in statements:
+        found = words_for(statement["text"])
+        hits.append([number for number, forms in enumerate(words) if forms & found])
+    # The words the pages can answer with, not the question's: a whole pasted
+    # requirement names 60 words, and no sentence repeats a third of it. A
+    # third of the words at least one statement uses, two at least, is the
+    # same bar for a short question and a long one.
+    known = {number for found in hits for number in found}
+    needed = 1 if len(words) == 1 else min(len(words), max(2, -(-len(known) // 3)))
+    kept = {
+        str(number): statement
+        for number, (statement, found) in enumerate(zip(statements, hits))
+        if len(found) >= needed
+    }
+    units = [Unit(path=key, kind="file", text=statement["text"]) for key, statement in kept.items()]
+    scores = body_scores(TextBodies(units, tokens), tokens, set(kept))
+    return sorted(
+        ((score, kept[key]) for key, score in scores.items()),
+        key=lambda pair: (-pair[0], pair[1]["path"], pair[1]["start"]),
+    )
 
 
 def fuse(rankings: Iterable[list[str]], k: int = RRF_K) -> dict[str, float]:
@@ -855,6 +892,7 @@ def build_context(
     units: list[Unit] | None = None,
     usage_index=None,
     history: list[list[str]] | None = None,
+    statements: list[dict] | None = None,
 ) -> dict:
     if units is None:
         units = adapter.units(root)
@@ -903,8 +941,21 @@ def build_context(
         [unit.path for _, unit in scored_units[:depth]],
         sorted(body, key=lambda path: (-body[path], path))[:depth],
     ]
-    fused = fuse(rankings)
     by_path = {unit.path: unit for unit in units}
+    # What a page says a file does is evidence its names and body may not hold.
+    # The files the best matching statements rest on are a third ranking; with
+    # no pages there is none, and the fusion is the two above.
+    if statements is None:
+        statements = pages.statements(root)
+    said = [
+        (score, statement)
+        for score, statement in statement_scores(statements, tokens)
+        if statement["path"] in by_path
+    ]
+    pointed = list(dict.fromkeys(statement["path"] for _, statement in said))[:PAGES_DEPTH]
+    if pointed:
+        rankings.append(pointed)
+    fused = fuse(rankings)
     if cochange.wanted():
         # The experiment: the files committed with the hits join the fusion as
         # a third list. `history` is passed in by the replay, whose trees are
@@ -1109,6 +1160,10 @@ def build_context(
             for score, item in top_open
         ],
         "sources": top_sources,
+        "pages": [
+            dict(statement, score=round(score, 3))
+            for score, statement in said[:PAGES_SHOWN]
+        ],
         "usage": usage[:3],
         "tests": tests[:limit],
         "resources": resources[:limit],

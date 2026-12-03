@@ -377,6 +377,24 @@ class ServerTest(Env):
         uris = {str(item.uri) for item in asyncio.run(self.server().list_resources())}
         self.assertEqual(uris, {"repo://overview", "repo://map"})
 
+    def test_pages_are_named_in_the_instructions_and_read_as_resources(self):
+        self.assertNotIn("repo://pages", self.server().instructions)
+        page = self.root / ".repo-brief/pages/walking.md"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(
+            "# Walking\n\nJotaro walks toward DIO. "
+            "<!-- source: godot/src/player.gd#L4-L6 -->\n",
+            encoding="utf-8",
+        )
+        server = self.server()
+        self.assertIn("repo://pages/<name>: walking.", server.instructions)
+        templates = {item.uri_template for item in asyncio.run(server.list_resource_templates())}
+        self.assertEqual(templates, {"repo://pages/{name}"})
+        read = asyncio.run(server.read_resource("repo://pages/walking"))
+        self.assertIn("[godot/src/player.gd:4-6]", str(read))
+        result = asyncio.run(server.call_tool("repo_context", {"query": "who walks toward DIO"}))
+        self.assertIn("Pages say:\n  godot/src/player.gd:4-6  # Jotaro walks toward DIO.", result.content[0].text)
+
     def test_a_client_call_is_logged_only_once_the_log_is_on(self):
         from mcp import Client
 

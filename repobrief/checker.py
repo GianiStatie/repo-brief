@@ -146,3 +146,19 @@ def ask(root: Path, item: dict, runner=subprocess.run) -> dict:
     if done.returncode != 0:
         return {"verdict": FAILED, "reason": "%s exited %d" % (args[0], done.returncode)}
     return parse(done.stdout)
+
+
+def decider(root: Path, asker=None):
+    """A `decide` for `sources.refresh` that asks the check command.
+
+    A statement it calls supported is recorded again, at the lines it named.
+    Any other answer leaves the comment alone and becomes the result's reason.
+    """
+    def decide(item):
+        answer = (asker or ask)(root, item)
+        if answer["verdict"] == SUPPORTED:
+            return answer.get("range") or True
+        item["reason"] = ("%s: %s" % (answer["verdict"], answer.get("reason", ""))).rstrip(": ")
+        return None
+
+    return decide

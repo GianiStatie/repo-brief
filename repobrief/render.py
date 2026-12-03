@@ -72,6 +72,17 @@ def _read_line(item: dict) -> str:
     return line
 
 
+def _page_lines(context: dict) -> list[str]:
+    """What the pages say that matches, each with the lines it rests on."""
+    lines = []
+    for item in context.get("pages") or []:
+        where = item["path"]
+        if item.get("start"):
+            where += ":%d-%d" % (item["start"], item["end"])
+        lines.append("  %s  # %s (pages/%s)" % (where, _truncate(item["text"], 110), item["page"]))
+    return lines
+
+
 def _facts_line(facts: dict) -> str:
     """One line pointing a context query at the fact tools."""
     tool = facts.get("tool") or "repo_facts"
@@ -147,6 +158,11 @@ def render_brief(context: dict) -> str:
     also = context.get("also_matched") or []
     if also:
         lines.append("Also matched: %s" % ", ".join(also))
+
+    said = _page_lines(context)
+    if said:
+        lines.append("Pages say:")
+        lines.extend(said)
 
     # A brief that matches nothing must say what it looked for. The words are
     # the query's own, split the way the index splits a name, so a name it
@@ -244,6 +260,12 @@ def render_full(context: dict) -> str:
     else:
         lines.append("  (no matching file — try broader terms)")
     lines.append("")
+
+    said = _page_lines(context)
+    if said:
+        lines.append("Pages")
+        lines.extend(said)
+        lines.append("")
 
     lines.append("Tests")
     if context["tests"]:

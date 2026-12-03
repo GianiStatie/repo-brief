@@ -1,8 +1,8 @@
 """The lines a written statement rests on, and whether they still say the same.
 
-The overview's written half is the one text a model writes, and nothing in it
-is derived, so nothing could tell when it went out of date. A statement can
-name the lines it rests on in a comment:
+The overview's written half and the pages are the texts a model writes.
+Nothing in them is derived, so nothing could tell when they went out of date.
+A statement can name the lines it rests on in a comment:
 
     <!-- source: godot/src/za_warudo.gd#L10-L24 -->
 
@@ -22,10 +22,13 @@ import hashlib
 import re
 from pathlib import Path
 
+# A path may hold spaces ("project/My Account Selenium"), so it ends where the
+# range, the hash or the comment does, not at the first space.
 SOURCE_RE = re.compile(
-    r"<!-- source: (?P<path>[^\s#]+)(?:#L(?P<start>\d+)(?:-L?(?P<end>\d+))?)?"
+    r"<!-- source: (?P<path>.+?)(?:#L(?P<start>\d+)(?:-L?(?P<end>\d+))?)?"
     r"(?: (?P<hash>[0-9a-f]{12}))? -->"
 )
+SOURCE_START = "<!-- source:"
 LEADING_SPACE_RE = re.compile(r"[ \t]*" + SOURCE_RE.pattern)
 # What one comment turned out to be.
 CURRENT = "current"  # the lines hash as recorded
@@ -35,6 +38,16 @@ CHANGED = "changed"  # the lines no longer say what they said
 MISSING = "missing"  # no such file, or no such lines to record
 CONFIRMED = "confirmed"  # changed lines that a recheck accepted, recorded again
 STATEMENT_WIDTH = 80
+
+
+def unreadable(text: str) -> int:
+    """Source comments that did not parse, and so stay in the text an agent is sent.
+
+    The usual cause is a misspelt marker; before paths could hold spaces, it
+    was a path with one. Nothing else can tell: an unparsed comment is plain
+    Markdown.
+    """
+    return text.count(SOURCE_START) - len(SOURCE_RE.findall(text))
 
 
 def strip(text: str) -> str:
@@ -50,6 +63,22 @@ def strip(text: str) -> str:
                 continue
         lines.append(bare)
     return "\n".join(lines)
+
+
+def _cited(match) -> str:
+    path, start = match.group("path"), match.group("start")
+    if not start:
+        return " [%s]" % path
+    return " [%s:%s-%s]" % (path, start, match.group("end") or start)
+
+
+def cite(text: str) -> str:
+    """The text with each source comment as a place to read: `[path:10-24]`.
+
+    The form a read plan names a slice in, without the hash, for a reader who
+    should be able to go from a statement to its lines.
+    """
+    return "\n".join(LEADING_SPACE_RE.sub(_cited, line) for line in text.split("\n"))
 
 
 def _normal(lines: list[str]) -> list[str]:
@@ -105,7 +134,7 @@ def _record(root: Path, path: str, start: int, end: int) -> str:
 
 def _resolve(root: Path, match) -> tuple[str, str, str]:
     """One comment's status, the reference to show, and the comment to keep."""
-    path, recorded = match.group("path"), match.group("hash")
+    path, recorded = match.group("path").strip(), match.group("hash")
     start = int(match.group("start") or 0)
     end = int(match.group("end") or start)
     ref = _ref(path, start, end)
@@ -210,33 +239,47 @@ def refresh(root: Path, text: str, decide=None, every: bool = False) -> tuple[st
     return "\n".join(out), results
 
 
-def problems(results: list[dict]) -> list[str]:
-    """One line per comment that needs a person or an `update`, for `preflight`."""
+def problems(results: list[dict], where: str = "overview", command: str = "overview") -> list[str]:
+    """One line per comment that needs a person or an `update`, for `preflight`.
+
+    `where` names the text the comments are in, and `command` the subcommand
+    whose `--confirm` records them again.
+    """
     lines = []
     for item in results:
         said = ' ("%s")' % item["statement"] if item["statement"] else ""
         if item["status"] == CHANGED and item.get("reason"):
             lines.append(
-                "overview: the lines behind a statement changed and the recheck did not "
-                "accept it: %s%s: %s" % (item["ref"], said, item["reason"])
+                "%s: the lines behind a statement changed and the recheck did not "
+                "accept it: %s%s: %s" % (where, item["ref"], said, item["reason"])
             )
         elif item["status"] == CHANGED:
             lines.append(
-                "overview: the lines behind a statement changed: %s%s; recheck it, then "
-                "run `repo-brief overview --confirm`" % (item["ref"], said)
+                "%s: the lines behind a statement changed: %s%s; recheck it, then "
+                "run `repo-brief %s --confirm`" % (where, item["ref"], said, command)
             )
         elif item.get("reason"):
             lines.append(
-                "overview: the recheck did not accept a statement: %s%s: %s"
-                % (item["ref"], said, item["reason"])
+                "%s: the recheck did not accept a statement: %s%s: %s"
+                % (where, item["ref"], said, item["reason"])
             )
         elif item["status"] == MISSING:
             lines.append(
-                "overview: a statement's source does not resolve: %s%s" % (item["ref"], said)
+                "%s: a statement's source does not resolve: %s%s" % (where, item["ref"], said)
             )
     pending = sum(1 for item in results if item["status"] in (NEW, MOVED))
     if pending:
         lines.append(
-            "overview: %d source comment(s) to record or follow; run `repo-brief update`" % pending
+            "%s: %d source comment(s) to record or follow; run `repo-brief update`"
+            % (where, pending)
         )
     return lines
+
+
+def accepting(refs=()):
+    """A `decide` that takes the word of whoever rechecked.
+
+    `refs` narrows it to the statements resting on those files or ranges.
+    """
+    wanted = set(refs)
+    return lambda item: not wanted or item["ref"] in wanted or item["path"] in wanted

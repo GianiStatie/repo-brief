@@ -135,6 +135,24 @@ class SourcesTest(unittest.TestCase):
         )
         self.assertEqual(sources.strip(text), "- Star Platinum is fast. It stops time. ORA.")
 
+    def test_a_path_with_a_space_can_be_cited(self):
+        path = self.root / "space dir" / "stand.gd"
+        path.parent.mkdir()
+        path.write_text(STAND, encoding="utf-8")
+        text = "Its range is two meters. <!-- source: space dir/stand.gd#L4-L4 -->"
+        recorded, results = sources.refresh(self.root, text)
+        self.assertEqual([item["status"] for item in results], [sources.NEW])
+        self.assertRegex(recorded, r"space dir/stand\.gd#L4-L4 [0-9a-f]{12} -->")
+        self.assertEqual(sources.refresh(self.root, recorded)[1][0]["status"], sources.CURRENT)
+
+    def test_a_comment_that_does_not_parse_is_named(self):
+        text = "Something. <!-- source: --> <!-- source: stand.gd#L1-L2 -->"
+        self.assertEqual(sources.unreadable(text), 1)
+        _recorded, results = sources.refresh(self.root, text)
+        self.assertEqual(len(results), 1)
+        broken = text.replace("<!-- source: stand.gd#L1-L2 -->", "")
+        self.assertEqual(sources.unreadable(broken), 1)
+
     def test_a_comment_before_any_text_is_about_the_whole_line(self):
         _text, results = sources.refresh(self.root, "<!-- source: stand.gd#L1-L2 --> Jotaro's Stand.")
         self.assertEqual(results[0]["text"], "Jotaro's Stand.")

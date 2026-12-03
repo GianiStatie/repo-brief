@@ -26,13 +26,31 @@ The tools state no facts, but they choose what the agent reads first.
   name it is not: "who controls a Stand → `standUser`, not `StandController`".
   The server sends the overview at the start of every session, so the agent
   starts from the right name. Check: the same comparison.
-- [ ] **Rank what the code is for, not only what it is called.** Have the
-  user's agent write a line per area in the overview's written half, each with
-  its source comment, and rank those lines as a field of the area's files. A
-  question that shares no word with a file's names or body could then reach it
-  by what it does, and the source comments already say when a line has gone
-  out of date. It costs the user's agent one reading of each area. Check:
-  `log eval --compare` on the typed questions, with and without the lines.
+- [x] **Measure what pages do to the ranking.** Pages are built: statements
+  the user's agent writes about what the code does, each with its source
+  comment, ranked as a third list beside names and bodies. Measured on a
+  large repository, 23 questions with known files, half used to
+  write the pages and half held out. Twelve pages written from the areas of
+  the code changed nothing (74% of questions with a right file in the top ten
+  before and after), because they were about other subjects than the
+  questions. Nine pages written from the missed questions themselves, scored
+  on the ten held-out questions: 80% to 90%, MRR 0.43 to 0.52; a question the
+  plan missed entirely came first. The same held-out questions through a wiki
+  of twelve OpenWiki pages: 50%, MRR 0.16. One gain of one question in ten is
+  still a small sample.
+  The five base pages measured separately. Alone, on all 23: 70% and MRR 0.46
+  on the questions (74% and 0.44 without pages), 96% and 0.76 on code words,
+  83% and 0.56 on short terms; on the held-out ten they changed nothing, which
+  is what a page about building and configuration should do to questions that
+  never ask about it. Beside the seeded pages they leave the questions and
+  code words where they were and lift short-term MRR from 0.58 to 0.62. One
+  raw question fell out of the top ten with them (a declaration range cited for
+  a statement about behaviour, the failure the prompt now warns about).
+- [ ] **Write pages in bulk, and measure a larger holdout.** The seeding shows
+  which subjects earn their keep, so the next question is how many pages a
+  repository needs and what they cost to keep true: one page per feature area,
+  seeded from the log, against a holdout of a hundred questions rather than
+  ten. Check: the same bench, with only the held-out half scored.
 
 ## Ranking and the replay
 

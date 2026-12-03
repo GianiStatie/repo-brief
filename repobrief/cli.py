@@ -1,5 +1,5 @@
 """Command line: init, update, index, context, search, graph, archive, preflight,
-doctor, scaffold, profile, writing, skill, trust, overview, facts, tools, serve, log,
+doctor, scaffold, profile, writing, skill, trust, overview, pages, facts, tools, serve, log,
 connect, hook."""
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import types
+from collections import Counter
 from pathlib import Path
 
 from repobrief import archive as archive_mod
@@ -21,6 +22,7 @@ from repobrief import hooks as hooks_mod
 from repobrief import index as index_mod
 from repobrief import changes as changes_mod
 from repobrief import checker, kernel, log as log_mod, overview as overview_mod, render, trust
+from repobrief import pages as pages_mod
 from repobrief import sources as sources_mod
 from repobrief.adapters.generic import GenericAdapter
 from repobrief.cache import ignore_local_files
@@ -560,6 +562,7 @@ def cmd_preflight(args) -> int:
         print("ok: all res:// references resolve")
 
     warnings.extend(overview_mod.stale(root))
+    warnings.extend(pages_mod.stale(root))
 
     edges, _areas = graph_mod.build(root, adapter, units, detected.source_root, detected.autoloads)
     stale_docs = len(archive_mod.candidates(root, adapter, units, edges, adapter.canonical(root)))
@@ -988,6 +991,11 @@ def cmd_update(args) -> int:
     print("overview: %s" % ("changed" if overview_changed else "unchanged"))
     for message in _overview_warnings(root):
         print("warn: %s" % message, file=sys.stderr)
+    page_results, page_warnings = _pages_update(root)
+    if page_results:
+        print("pages: %d source comment(s) in %d page(s)" % (len(page_results), len(pages_mod.paths(root))))
+    for message in page_warnings:
+        print("warn: %s" % message, file=sys.stderr)
     print("tools: %d scripts, %d new" % (len(data["detected"]), len(added)))
     _print_new_scripts(added)
     if facts_line:
@@ -1018,9 +1026,9 @@ def cmd_trust(args) -> int:
     return 0
 
 
-def _confirmed_line(results: list) -> str:
+def _confirmed_line(results: list, where: str = "overview") -> str:
     count = sum(1 for item in results if item["status"] == sources_mod.CONFIRMED)
-    return "overview: %d statement(s) confirmed" % count
+    return "%s: %d statement(s) confirmed" % (where, count)
 
 
 def _overview_warnings(root: Path) -> list:
@@ -1062,6 +1070,88 @@ def _cmd_overview_sources(args, root: Path) -> int:
     for message in messages:
         print("warn: %s" % message)
     return 1 if args.check and any(item.get("reason") for item in results) else 0
+
+
+def _pages_update(root: Path) -> tuple:
+    """What `update` does with the pages: the overview's rule, for their comments."""
+    if not (checker.auto() and checker.command()):
+        return pages_mod.update(root)
+    results, messages = pages_mod.check(root)
+    if any(item["status"] == sources_mod.CONFIRMED for item in results):
+        print(_confirmed_line(results, "pages"))
+    return results, messages
+
+
+def _page_areas(root: Path, adapter) -> list:
+    """Where the code is, largest first, each with a folder to start from.
+
+    An area's bare name (`web`, `src`) said too little to choose a page by; a
+    count and one of its folders say where to look.
+    """
+    detected = adapter.detected(root) if isinstance(adapter, GenericAdapter) else detect(root)
+    units, state, _stats = _use_index(root, adapter)
+    try:
+        _edges, areas = graph_mod.build(root, adapter, units, detected.source_root, detected.autoloads)
+    finally:
+        if state is not None:
+            state.close()
+    counts: Counter = Counter()
+    folders: dict = {}
+    for unit in units:
+        area = areas.get(unit.path)
+        if not area:
+            continue
+        counts[area] += 1
+        folders.setdefault(area, Counter())[str(Path(unit.path).parent)] += 1
+    return [
+        "%s (%d file(s), e.g. %s)" % (area, count, folders[area].most_common(1)[0][0])
+        for area, count in counts.most_common(pages_mod.MAX_PAGES)
+    ]
+
+
+def cmd_pages(args) -> int:
+    root = Path(args.root).resolve()
+    if args.prompt:
+        from repobrief import evaluate
+
+        adapter = load_adapter(root, args.adapter)
+        asked = []
+        if args.asked and log_mod.imported_asks(root):
+            print(
+                "reading up to %d question(s) from the log; a miss takes a few seconds each"
+                % args.asked, file=sys.stderr,
+            )
+            asked = evaluate.missed(root, adapter, asked=args.asked)
+        print(pages_mod.prompt(_page_areas(root, adapter), asked))
+        return 0
+    if args.check or args.confirm is not None:
+        if args.check:
+            if not checker.command():
+                print("no check command; set one with `repo-brief overview --checker \"...\"`", file=sys.stderr)
+                return 1
+            results, messages = pages_mod.check(root, every=args.all)
+        else:
+            results, messages = pages_mod.confirm(root, args.confirm)
+        print(_confirmed_line(results, "pages"))
+        for message in messages:
+            print("warn: %s" % message)
+        return 1 if args.check and any(item.get("reason") for item in results) else 0
+    if args.name:
+        text = pages_mod.read(root, args.name)
+        if not text:
+            print("no page %r in %s" % (args.name, pages_mod.DIR), file=sys.stderr)
+            return 1
+        print(text)
+        return 0
+    rows = pages_mod.listing(root)
+    if not rows:
+        print("no pages in %s; `repo-brief pages --prompt` prints the instructions for your agent" % pages_mod.DIR)
+        return 0
+    for row in rows:
+        flagged = ", %d to recheck" % row["flagged"] if row["flagged"] else ""
+        print("%-28s %s (%d characters, %d source comment(s)%s)" % (
+            row["name"], row["title"], row["chars"], row["statements"], flagged))
+    return 0
 
 
 def cmd_overview(args) -> int:
@@ -1555,6 +1645,33 @@ def main(argv=None) -> int:
         help="whether `update` runs --check by itself when lines changed, for this machine",
     )
     overview.set_defaults(func=cmd_overview)
+
+    pages = sub.add_parser(
+        "pages", parents=[common],
+        help="list the pages that say how the code works, or print one",
+    )
+    pages.add_argument("name", nargs="?", help="print this page, each statement with the lines it rests on")
+    pages.add_argument(
+        "--prompt", action="store_true",
+        help="print the instructions for your agent to write the pages (update keeps them)",
+    )
+    pages.add_argument(
+        "--confirm", nargs="*", metavar="REF",
+        help="you rechecked the statements whose source lines changed: record the lines "
+        "again (all of them, or those resting on these files or path#L1-L2 ranges)",
+    )
+    pages.add_argument(
+        "--check", action="store_true",
+        help="ask the check command (`overview --checker`) about the statements whose "
+        "source lines changed, and confirm the ones it calls supported",
+    )
+    pages.add_argument("--all", action="store_true", help="with --check: ask about every statement")
+    pages.add_argument(
+        "--asked", type=int, default=40, metavar="N",
+        help="with --prompt: replay the N newest questions in the log and list the ones the "
+        "read plan missed, as subjects to write (0 reads no log)",
+    )
+    pages.set_defaults(func=cmd_pages)
 
     describe = sub.add_parser(
         "describe", parents=[common],

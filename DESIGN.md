@@ -165,6 +165,34 @@ from the text `context` has already read when it is off, so the ranking is the
 same either way. `--json` reports the fused `score` with the `name_score` and
 `body_score` behind it.
 
+Names and bodies both fail a question whose words the code never uses: the
+rule that only a Stand user sees a Stand can sit in a guard that says neither
+"see" nor "Stand user". Only a text written for the question's words can close
+that, so a repository can carry **pages** that say how it works, written by the
+user's agent, each statement naming its lines in a source comment. The files
+the best matching statements rest on join the fusion as a third ranking, and
+the brief quotes those statements with their lines. Two choices keep this from
+becoming a wiki that competes with the code. A page is never a read: the
+statement is how the question found the file, and the file is the answer, so
+generated prose cannot outrank the code it describes. And a statement ranks
+only while its lines hash as recorded or have been followed, so a page that has
+gone out of date goes quiet instead of pointing with confidence. With no pages
+there is no third ranking.
+
+The five pages every repository gets cover what no question log can say a
+newcomer will need: what the application is and who uses it, how to build and
+run it, where things live, how a request is served, and its settings and
+switches. Everything past them comes from questions. Where the pages come from
+matters as much as how they rank. On a large repository, 12 pages written
+from the areas of the code moved no question of a 23-question retrieval set:
+the pages were true, but about other subjects than the ones the questions
+asked about. So
+`pages --prompt` seeds the writer with the questions the log holds whose read
+plan missed the files the session then used: a subject someone asked about,
+and the files where the answer was found. The same run showed the matching
+rule needs the words the pages know rather than a share of the question, or a
+whole pasted requirement can never match a sentence.
+
 The pack ranks units, decision records, open loops, tests and usage sites. Usage
 hits are restricted to `usage_roots`, so the tooling does not answer its own
 query. Coverage is graded only over the files the brief actually shows. Archive
@@ -336,8 +364,8 @@ resolves `res://` references, compares the installed skill to the shipped copy,
 and counts unfinished adapter `TODO`s. It warns about archivable docs; it does
 not move them.
 
-The overview's written half is the one text that is not derived, so the
-fingerprint cannot cover it. Instead a statement can name the lines it rests
+The overview's written half and the pages are the texts that are not derived,
+so the fingerprint cannot cover them. Instead a statement can name the lines it rests
 on, and `update` records a hash of them beside the range. The check after that
 is plain reading: the lines hash the same, or the same lines sit elsewhere in
 the file and the range follows them, or they changed and `preflight` names the
@@ -388,8 +416,9 @@ when a result looks wrong.
 - It runs no model. The client's agent searches, reads and answers with
   repo-brief's tools; a second agent in between would redo that reading at a
   second model's cost. Up to 0.3.0 repo-brief ran one (`ask`), and 0.4.0
-  removed it. The overview's written half is the one part a model writes, and
-  the user's agent writes it from `overview --prompt`. The one exception is
+  removed it. The overview's written half and the pages are the parts a model
+  writes, and the user's agent writes them from `overview --prompt` and
+  `pages --prompt`. The one exception is
   asked for by name: `overview --check` runs a command the user set, to recheck
   a written statement against its lines.
 - The core has no third-party dependencies and supports Python 3.9+. The MCP
@@ -414,7 +443,8 @@ when a result looks wrong.
 | Parse cache | `repobrief/cache.py` |
 | Word index, incremental refresh | `repobrief/index.py` |
 | Project overview | `repobrief/overview.py` |
-| Source comments in the overview's written half | `repobrief/sources.py` |
+| Pages: the prompt, their statements for the ranking | `repobrief/pages.py` |
+| Source comments in the overview's written half and the pages | `repobrief/sources.py` |
 | The command that rechecks a statement, and its settings | `repobrief/checker.py` |
 | Tool catalog, groups, who may run what | `repobrief/catalog.py` |
 | Trust list | `repobrief/trust.py` |

@@ -28,6 +28,7 @@ removed it.
 | `tools/brief_adapter.py` | the adapter: this repository's judgements, as Python | `init`, `scaffold`, then you | yes |
 | `.repo-brief/map.md` | every file, what it declares, its tests; decisions and open work | `index`, `update` | yes |
 | `.repo-brief/overview.md` | detected facts, plus a written half that updates keep | `update`, `overview`; the written half by your agent | yes |
+| `.repo-brief/pages/*.md` | how the code works, each statement with the lines it rests on | your agent; `update` records and follows the lines | yes |
 | `.repo-brief/profile.json` | what detection saw, and the judgements still to make | `init`, `update`, `profile` | yes |
 | `.repo-brief/tools.json` | the scripts detected, and your choices: script folders and groups | `init`, `update`, `tools` | yes |
 | `.repo-brief/serve.json` | settings for `serve` | `init` writes the defaults, then you | yes |
@@ -170,15 +171,17 @@ an MCP client starts) or streamable HTTP with `--http`.
 
 - Instructions: the repository's name, its description once set, the
   overview's opening paragraph, what each tool is for, and the overview's
-  written half once someone has written it. That half is cut at 2,500
-  characters less the description's length, so the whole fits in the 4,096
-  that Claude Code keeps.
+  written half once someone has written it. When there are pages, one line
+  names as many as fit in 400 characters. The written half is cut at 2,500
+  characters less the lengths of the description and that line, so the whole
+  fits in the 4,096 that Claude Code keeps.
 - Description: one line of at most 300 characters, under `description` in
   `.repo-brief/serve.json`, read and set with `repo-brief describe [--set]`.
   A client that connects several repositories gets the same tool names from
   each, so every tool's description starts with `This repository: <line>`.
   Like the written half, an agent or a person writes it; repo-brief never does.
-- Resources: `repo://overview` and `repo://map`.
+- Resources: `repo://overview` and `repo://map`, and each page at
+  `repo://pages/<name>`.
 - Tools: `repo_context`, `repo_search`, `repo_graph`, `repo_dependents`,
   `repo_changed`, `repo_tools` (the catalog), `repo_facts` and `repo_fact`, and
   one tool per exposed script group. Every tool that only reads says so
@@ -353,6 +356,62 @@ the start of every session.
   override them for one process. The command is run without a shell.
 - The comments are in `repo://overview` and never in the server's instructions,
   and they do not count toward the 2,400 characters.
+
+## Pages
+
+A page says how part of the repository works, in the words a question is asked
+in: a flow that crosses files, a rule the code enforces, how an area is put
+together. Pages are Markdown files in `.repo-brief/pages/`, one subject each.
+
+- repo-brief never calls a model: the user's agent writes the pages.
+  `pages --prompt` prints the instructions: pages of under 6,000 characters of
+  text each, the comments not counted, a `#` title first, every paragraph and
+  list item on one line, and after each statement a source comment naming the
+  lines it rests on.
+- Five pages come first, because no question log says a newcomer will need
+  them: what the application is and who uses it, how to build, run and test
+  it, where things live, how a request is served, and its configuration and
+  switches. A repository with nothing for one skips it, and a page the front
+  door document already covers stays short and cites its lines.
+- Up to 12 further pages follow, written for the questions the read plan
+  missed. With no such question, the five are all: a page nothing asked for is
+  a page to keep true for nothing. A statement about what the code does
+  names the lines that do it, not the declaration line. It ends with the
+  repository's areas, largest first, each with its file count and a folder.
+  The two numbers are advice; nothing enforces them.
+- The prompt lists the questions the read plan missed: `pages --prompt`
+  replays the newest questions in the log (`--asked N`, 40 by default, 0 for
+  none) and names each one whose plan, also-matched paths and cited records
+  hold none of the files the session edited, or read when it edited none.
+  Each question comes with up to three of those files: where the answer was
+  found, not the whole subject. They are subjects to write a page about, so a
+  page written from one says what the words that missed ask. Without a log,
+  or when every question was answered, the prompt stops at the areas.
+- The source comments are the overview's, with the same rules: `update` records
+  a hash of the lines and follows them when they move, `update` and `preflight`
+  warn when they changed or no longer resolve, naming the page and the
+  statement, and neither fails for it.
+- `pages --confirm [REF...]` and `pages --check [--all]` recheck them as
+  `overview --confirm` and `--check` do. The check command and the
+  auto-confirm choice are the ones `overview --checker` and `--auto-confirm`
+  set, and `update` runs the command on pages under the same rule.
+- `pages` lists each page with its title, its size and its count of source
+  comments, and how many of those need a recheck. `pages <name>` prints one
+  with each comment shown as the place to read, `[path:10-24]`, at the lines'
+  current place; `repo://pages/<name>` serves the same text.
+- `context` ranks the statements with BM25 over their text. A statement counts
+  when it names at least two of the query's words and a third of the words the
+  pages know, meaning the ones at least one statement uses, or the one word of
+  a one-word query. It is the same bar for a short question and a long pasted
+  one, which no sentence could share a third of. The files the best statements
+  rest on, five at most, join the fusion as a third ranking beside names and
+  bodies. A repository with no pages ranks as it did.
+- The three best statements are in the answer, each with its file, its lines
+  and its page: "Pages say:" in the brief, `pages` in `--json`.
+- A statement whose lines changed or do not resolve is not ranked until it is
+  confirmed, and one with no source comment is never ranked.
+- A page is never a read itself. `.repo-brief/` is not walked, so pages are not
+  units, are not searched and are not in the map.
 
 ## Optional stores
 

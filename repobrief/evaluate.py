@@ -403,6 +403,57 @@ def run(
     }
 
 
+def missed(root: Path, adapter: Adapter, limit: int = 15, asked: int = 40) -> list[dict]:
+    """The newest questions the log holds that today's read plan does not answer.
+
+    A question is answered when the plan, the paths after it or a cited record
+    names a file the session then edited, or read when it edited none. Its
+    files are where the answer was found, not the whole subject: a page written
+    from one says what the question asked, which is what the ranking missed.
+
+    Read at `HEAD`, not at each question's commit, because the pages to write
+    are about the tree as it is now. `asked` caps how many of the newest
+    questions are replayed; 0 reads no log at all.
+    """
+    if not asked:
+        return []
+    root = Path(root).resolve()
+    wanted, seen = [], set()
+    for ask in sorted(log_mod.imported_asks(root), key=lambda ask: ask["at"] or "", reverse=True):
+        question = " ".join((ask["question"] or "").split())
+        if not question or not kernel.tokenize(question) or question.lower() in seen:
+            continue
+        seen.add(question.lower())
+        wanted.append(dict(ask, question=question))
+        if len(wanted) >= asked:
+            break
+    if not wanted:
+        return []
+    units, state, _stats = index_mod.ensure(root, adapter)
+    found: list[dict] = []
+    try:
+        for ask in wanted:
+            calls = ask["calls"]
+            truth = _existing(root, _paths(calls, EDIT_TOOLS)) or _existing(root, _paths(calls, READ_TOOLS))
+            if not truth:
+                continue
+            context = kernel.build_context(
+                root, adapter, ask["question"], 6, units=units, usage_index=state
+            )
+            named = {item["path"] for item in context["read_plan"]}
+            named.update(context.get("also_matched") or [])
+            named.update(item["path"] for item in context.get("decisions", []) + context.get("open_work", []))
+            if named & set(truth):
+                continue
+            found.append({"question": ask["question"][:400], "files": truth[:3], "at": ask["at"]})
+            if len(found) >= limit:
+                break
+    finally:
+        if state is not None:
+            state.close()
+    return found
+
+
 def _percent(hits: int, total: int) -> str:
     return "%d/%d %d%%" % (hits, total, round(100 * hits / total)) if total else "0/0 -"
 
